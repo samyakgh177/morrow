@@ -15,6 +15,10 @@ export type CalendarEventModalState =
   | { mode: "create"; defaultDate: string }
   | { mode: "edit"; eventId: string };
 
+export type CalendarTaskModalState =
+  | { mode: "create"; defaultDate: string }
+  | { mode: "reschedule"; task: TaskExecution };
+
 interface UiState {
   activeRoute: NavRouteId;
   sidebarCollapsed: boolean;
@@ -24,6 +28,7 @@ interface UiState {
   recurringModal: RecurringModalState | null;
   editingRecurringOccurrence: TaskExecution | null;
   calendarEventModal: CalendarEventModalState | null;
+  calendarTaskModal: CalendarTaskModalState | null;
   rolloverRunning: boolean;
   rolloverError: string | null;
   setActiveRoute: (route: NavRouteId) => void;
@@ -40,6 +45,8 @@ interface UiState {
   closeRecurringOccurrenceEdit: () => void;
   openCalendarEventModal: (modal: CalendarEventModalState) => void;
   closeCalendarEventModal: () => void;
+  openCalendarTaskModal: (modal: CalendarTaskModalState) => void;
+  closeCalendarTaskModal: () => void;
   setRolloverStatus: (status: { isRunning: boolean; error: string | null }) => void;
 }
 
@@ -51,7 +58,8 @@ function hasOtherModalOpen(
     | "timerSwitch"
     | "recurringModal"
     | "occurrenceEdit"
-    | "calendarEventModal",
+    | "calendarEventModal"
+    | "calendarTaskModal",
 ): boolean {
   return (
     (except !== "quickCapture" && state.quickCaptureOpen) ||
@@ -59,7 +67,8 @@ function hasOtherModalOpen(
     (except !== "timerSwitch" && state.pendingTimerSwitchTarget !== null) ||
     (except !== "recurringModal" && state.recurringModal !== null) ||
     (except !== "occurrenceEdit" && state.editingRecurringOccurrence !== null) ||
-    (except !== "calendarEventModal" && state.calendarEventModal !== null)
+    (except !== "calendarEventModal" && state.calendarEventModal !== null) ||
+    (except !== "calendarTaskModal" && state.calendarTaskModal !== null)
   );
 }
 
@@ -76,6 +85,7 @@ export const useUiStore = create<UiState>((set) => ({
   recurringModal: null,
   editingRecurringOccurrence: null,
   calendarEventModal: null,
+  calendarTaskModal: null,
   rolloverRunning: false,
   rolloverError: null,
   setActiveRoute: (activeRoute) => set({ activeRoute }),
@@ -128,6 +138,14 @@ export const useUiStore = create<UiState>((set) => ({
       return { calendarEventModal: modal };
     }),
   closeCalendarEventModal: () => set({ calendarEventModal: null }),
+  openCalendarTaskModal: (modal) =>
+    set((state) => {
+      if (hasOtherModalOpen(state, "calendarTaskModal")) {
+        return state;
+      }
+      return { calendarTaskModal: modal };
+    }),
+  closeCalendarTaskModal: () => set({ calendarTaskModal: null }),
   setRolloverStatus: ({ isRunning, error }) =>
     set({ rolloverRunning: isRunning, rolloverError: error }),
 }));

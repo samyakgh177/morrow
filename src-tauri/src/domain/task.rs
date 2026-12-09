@@ -262,6 +262,8 @@ pub struct RescheduleTaskInput {
 pub struct TaskFilter {
     pub status: Option<TaskStatus>,
     pub scheduled_date: Option<String>,
+    pub scheduled_date_from: Option<String>,
+    pub scheduled_date_to: Option<String>,
     pub source: Option<TaskSource>,
     pub include_deleted: Option<bool>,
 }

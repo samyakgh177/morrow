@@ -82,6 +82,18 @@ impl TaskService {
 
     pub fn list_tasks(&self, mut filter: TaskFilter) -> AppResult<Vec<TaskExecution>> {
         filter.scheduled_date = validate_optional_date(filter.scheduled_date.as_deref())?;
+        filter.scheduled_date_from =
+            validate_optional_date(filter.scheduled_date_from.as_deref())?;
+        filter.scheduled_date_to = validate_optional_date(filter.scheduled_date_to.as_deref())?;
+        if let (Some(from), Some(to)) = (
+            filter.scheduled_date_from.as_deref(),
+            filter.scheduled_date_to.as_deref(),
+        ) && to < from
+        {
+            return Err(AppError::Validation(
+                "scheduled_date_to cannot be earlier than scheduled_date_from.".into(),
+            ));
+        }
         self.db.read(|tx| task_repo::list(tx, &filter))
     }
 

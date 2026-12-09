@@ -105,6 +105,14 @@ pub fn list(conn: &Connection, filter: &TaskFilter) -> AppResult<Vec<TaskExecuti
         clauses.push("scheduled_date = ?");
         values.push(Value::Text(date.clone()));
     }
+    if let Some(ref from_date) = filter.scheduled_date_from {
+        clauses.push("scheduled_date >= ?");
+        values.push(Value::Text(from_date.clone()));
+    }
+    if let Some(ref to_date) = filter.scheduled_date_to {
+        clauses.push("scheduled_date <= ?");
+        values.push(Value::Text(to_date.clone()));
+    }
     if let Some(source) = filter.source {
         clauses.push("source = ?");
         values.push(Value::Text(source.as_str().to_string()));

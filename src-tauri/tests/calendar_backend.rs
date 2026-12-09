@@ -5,13 +5,19 @@ use chrono::{DateTime, TimeZone, Utc};
 use uuid::Uuid;
 
 use morrow_lib::application::calendar_service::CalendarService;
+use morrow_lib::application::recurrence_service::RecurrenceService;
 use morrow_lib::application::settings_service::SettingsService;
+use morrow_lib::application::task_service::TaskService;
 use morrow_lib::domain::calendar::{
     CalendarRangeQuery, CreateCalendarEventInput, UpdateCalendarEventInput,
 };
 use morrow_lib::domain::clock::Clock;
 use morrow_lib::domain::error::AppError;
+use morrow_lib::domain::recurrence::{
+    CreateRecurringTaskInput, RecurrenceFrequency, UpdateRecurringOccurrenceInput,
+};
 use morrow_lib::domain::settings::UpdateSettingsInput;
+use morrow_lib::domain::task::{CreateTaskInput, RescheduleTaskInput, TaskFilter};
 use morrow_lib::infrastructure::db::Database;
 use morrow_lib::infrastructure::id::UuidV7Generator;
 
@@ -65,6 +71,8 @@ struct Harness {
     clock: Arc<TestClock>,
     settings: SettingsService,
     calendar: CalendarService,
+    tasks: TaskService,
+    recurrence: RecurrenceService,
 }
 
 fn setup_harness(now: DateTime<Utc>, timezone: &str) -> Harness {
@@ -77,12 +85,16 @@ fn setup_harness(now: DateTime<Utc>, timezone: &str) -> Harness {
     let clock = Arc::new(TestClock::new(now));
     let ids = Arc::new(UuidV7Generator);
     let settings = SettingsService::new(Arc::clone(&db), clock.clone());
-    let calendar = CalendarService::new(db, clock.clone(), ids);
+    let calendar = CalendarService::new(Arc::clone(&db), clock.clone(), ids.clone());
+    let tasks = TaskService::new(Arc::clone(&db), clock.clone(), ids.clone());
+    let recurrence = RecurrenceService::new(db, clock.clone(), ids);
     Harness {
         _dir: dir,
         clock,
         settings,
         calendar,
+        tasks,
+        recurrence,
     }
 }
 
@@ -334,4 +346,206 @@ fn update_delete_restore_optimistic_concurrency_and_atomic_activity_history() {
     let types: Vec<&str> = activity.iter().map(|a| a.event_type.as_str()).collect();
     assert_eq!(types, vec!["created", "updated", "deleted", "restored"]);
     assert!(activity.iter().all(|a| a.entity_type == "calendar_event"));
+}
+
+#[test]
+fn bounded_task_filter_date_range_and_exact_date_compatibility() {
+    let h = setup_harness(Utc.with_ymd_and_hms(2026, 12, 9, 10, 0, 0).unwrap(), "UTC");
+
+    h.tasks
+        .create_task(CreateTaskInput {
+            title: "Before range".into(),
+            scheduled_date: Some("2026-12-09".into()),
+            ..Default::default()
+        })
+        .expect("before");
+    let in_start = h
+        .tasks
+        .create_task(CreateTaskInput {
+            title: "Range start".into(),
+            scheduled_date: Some("2026-12-10".into()),
+            ..Default::default()
+        })
+        .expect("start");
+    let in_end = h
+        .tasks
+        .create_task(CreateTaskInput {
+            title: "Range end".into(),
+            scheduled_date: Some("2026-12-12".into()),
+            ..Default::default()
+        })
+        .expect("end");
+    h.tasks
+        .create_task(CreateTaskInput {
+            title: "After range".into(),
+            scheduled_date: Some("2026-12-13".into()),
+            ..Default::default()
+        })
+        .expect("after");
+    h.tasks
+        .create_task(CreateTaskInput {
+            title: "Unscheduled".into(),
+            scheduled_date: None,
+            ..Default::default()
+        })
+        .expect("unscheduled");
+
+    // Inclusive [2026-12-10, 2026-12-12]
+    let bounded = h
+        .tasks
+        .list_tasks(TaskFilter {
+            scheduled_date_from: Some("2026-12-10".into()),
+            scheduled_date_to: Some("2026-12-12".into()),
+            ..Default::default()
+        })
+        .expect("bounded");
+    let ids: Vec<&str> = bounded.iter().map(|t| t.id.as_str()).collect();
+    assert_eq!(ids, vec![in_start.id.as_str(), in_end.id.as_str()]);
+
+    // Exact date filter preserves backwards compatibility
+    let exact = h
+        .tasks
+        .list_tasks(TaskFilter {
+            scheduled_date: Some("2026-12-10".into()),
+            ..Default::default()
+        })
+        .expect("exact");
+    assert_eq!(exact.len(), 1);
+    assert_eq!(exact[0].id, in_start.id);
+
+    // Combined exact + range inside vs outside
+    let combined_in = h
+        .tasks
+        .list_tasks(TaskFilter {
+            scheduled_date: Some("2026-12-10".into()),
+            scheduled_date_from: Some("2026-12-10".into()),
+            scheduled_date_to: Some("2026-12-12".into()),
+            ..Default::default()
+        })
+        .expect("combined in");
+    assert_eq!(combined_in.len(), 1);
+
+    let combined_out = h
+        .tasks
+        .list_tasks(TaskFilter {
+            scheduled_date: Some("2026-12-09".into()),
+            scheduled_date_from: Some("2026-12-10".into()),
+            scheduled_date_to: Some("2026-12-12".into()),
+            ..Default::default()
+        })
+        .expect("combined out");
+    assert!(combined_out.is_empty());
+
+    // Inverted range is rejected
+    let inverted = h.tasks.list_tasks(TaskFilter {
+        scheduled_date_from: Some("2026-12-12".into()),
+        scheduled_date_to: Some("2026-12-10".into()),
+        ..Default::default()
+    });
+    assert!(matches!(inverted, Err(AppError::Validation(_))));
+}
+
+#[test]
+fn rescheduling_manual_task_and_recurring_occurrence_preserves_identity_and_original_date() {
+    let h = setup_harness(Utc.with_ymd_and_hms(2026, 12, 9, 10, 0, 0).unwrap(), "UTC");
+
+    // 1. Manual task reschedule updates the same row and preserves original_date
+    let manual = h
+        .tasks
+        .create_task(CreateTaskInput {
+            title: "Manual Task".into(),
+            scheduled_date: Some("2026-12-10".into()),
+            planned_start: Some("09:00".into()),
+            planned_end: Some("10:00".into()),
+            ..Default::default()
+        })
+        .expect("create manual");
+
+    let rescheduled = h
+        .tasks
+        .reschedule_task(RescheduleTaskInput {
+            id: manual.id.clone(),
+            scheduled_date: Some(Some("2026-12-14".into())),
+            planned_start: Some(Some("14:00".into())),
+            planned_end: Some(Some("15:00".into())),
+        })
+        .expect("reschedule manual");
+
+    assert_eq!(rescheduled.id, manual.id);
+    assert_eq!(rescheduled.original_date.as_deref(), Some("2026-12-10"));
+    assert_eq!(rescheduled.scheduled_date.as_deref(), Some("2026-12-14"));
+    assert_eq!(rescheduled.planned_start.as_deref(), Some("14:00"));
+    assert_eq!(rescheduled.version, 2);
+
+    let all_manual = h
+        .tasks
+        .list_tasks(TaskFilter::default())
+        .expect("all manual");
+    assert_eq!(all_manual.len(), 1);
+
+    // 2. Recurring occurrence reschedule updates only that occurrence and leaves series untouched
+    let series = h
+        .recurrence
+        .create_recurring_task(CreateRecurringTaskInput {
+            title: "Daily Standup".into(),
+            description: None,
+            priority: None,
+            planned_start: Some("09:30".into()),
+            planned_end: Some("09:45".into()),
+            estimated_minutes: Some(15),
+            notes: None,
+            area_id: None,
+            project_id: None,
+            goal_id: None,
+            missed_policy: None,
+            frequency: RecurrenceFrequency::Daily,
+            interval_value: Some(1),
+            weekdays: None,
+            month_day: None,
+            month_last_day: Some(false),
+            timezone: Some("UTC".into()),
+            start_date: "2026-12-09".into(),
+            end_date: None,
+            max_occurrences: Some(3),
+        })
+        .expect("create series");
+
+    let occs = h
+        .recurrence
+        .list_occurrences_for_series(&series.definition.id, false)
+        .expect("list occs");
+    assert_eq!(occs.len(), 3);
+    let target_occ = occs
+        .iter()
+        .find(|o| o.original_date.as_deref() == Some("2026-12-10"))
+        .expect("dec 10 occ");
+
+    let moved_occ = h
+        .recurrence
+        .update_occurrence(UpdateRecurringOccurrenceInput {
+            occurrence_id: target_occ.id.clone(),
+            title: None,
+            description: None,
+            priority: None,
+            scheduled_date: Some("2026-12-15".into()),
+            planned_start: Some(Some("16:00".into())),
+            planned_end: Some(Some("16:15".into())),
+            estimated_minutes: None,
+            notes: None,
+        })
+        .expect("move occ");
+
+    assert_eq!(moved_occ.id, target_occ.id);
+    assert_eq!(moved_occ.original_date.as_deref(), Some("2026-12-10"));
+    assert_eq!(moved_occ.scheduled_date.as_deref(), Some("2026-12-15"));
+    assert_eq!(
+        moved_occ.recurring_task_id.as_deref(),
+        Some(series.definition.id.as_str())
+    );
+
+    let occs_after = h
+        .recurrence
+        .list_occurrences_for_series(&series.definition.id, false)
+        .expect("list occs after");
+    assert_eq!(occs_after.len(), 3);
 }

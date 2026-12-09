@@ -9,6 +9,7 @@ import { useManualRolloverTrigger } from "../rollover/useRolloverLifecycle";
 import { useLogicalTodayQuery, useTasksQuery } from "../tasks/task-queries";
 import { CalendarDayView } from "./CalendarDayView";
 import { CalendarMonthView } from "./CalendarMonthView";
+import { CalendarTaskModal } from "./CalendarTaskModal";
 import { CalendarWeekView } from "./CalendarWeekView";
 import {
   formatCalendarDayHeading,
@@ -30,6 +31,7 @@ const VIEW_LABELS: Record<CalendarView, string> = {
 
 export function CalendarPage() {
   const openEventModal = useUiStore((s) => s.openCalendarEventModal);
+  const openTaskModal = useUiStore((s) => s.openCalendarTaskModal);
   const {
     runRollover,
     isRunning: isLifecycleRunning,
@@ -99,8 +101,10 @@ export function CalendarPage() {
     isLoading: isTasksLoading,
     error: tasksError,
   } = useTasksQuery(
-    activeView === "day" && selectedDate ? { scheduledDate: selectedDate } : {},
-    activeView === "day" && Boolean(selectedDate),
+    queryStartDate && queryEndDate
+      ? { scheduledDateFrom: queryStartDate, scheduledDateTo: queryEndDate }
+      : {},
+    Boolean(queryStartDate && queryEndDate),
   );
 
   if (isTodayLoading || !logicalToday) {
@@ -111,7 +115,7 @@ export function CalendarPage() {
     );
   }
 
-  const loadError = todayError ?? eventsError ?? (activeView === "day" ? tasksError : null);
+  const loadError = todayError ?? eventsError ?? tasksError;
   if (loadError) {
     return (
       <div
@@ -245,6 +249,15 @@ export function CalendarPage() {
 
           <button
             type="button"
+            onClick={() => openTaskModal({ mode: "create", defaultDate: selectedDate })}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-muted)]"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            New Task
+          </button>
+
+          <button
+            type="button"
             onClick={() => openEventModal({ mode: "create", defaultDate: selectedDate })}
             className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3 py-1.5 text-xs font-medium text-[var(--accent-foreground)]"
           >
@@ -274,7 +287,7 @@ export function CalendarPage() {
         </div>
       )}
 
-      {isEventsLoading || (activeView === "day" && isTasksLoading) ? (
+      {isEventsLoading || isTasksLoading ? (
         <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 text-sm text-[var(--text-secondary)]">
           Loading schedule…
         </div>
@@ -294,6 +307,7 @@ export function CalendarPage() {
           logicalToday={logicalToday}
           weekStartsOn={weekStartsOn}
           events={events}
+          tasks={visibleTasks}
           timezone={timezone}
           timeFormat={timeFormat}
           onSelectDate={handleOpenDayView}
@@ -304,6 +318,7 @@ export function CalendarPage() {
           logicalToday={logicalToday}
           weekStartsOn={weekStartsOn}
           events={events}
+          tasks={visibleTasks}
           timezone={timezone}
           timeFormat={timeFormat}
           onSelectDate={handleOpenDayView}
@@ -311,6 +326,7 @@ export function CalendarPage() {
       )}
 
       <EventFormModal />
+      <CalendarTaskModal />
     </section>
   );
 }

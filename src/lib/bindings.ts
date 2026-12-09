@@ -945,6 +945,8 @@ export type TaskFilter = TaskFilter_Serialize | TaskFilter_Deserialize;
 export type TaskFilter_Deserialize = {
 	status?: TaskStatus | null,
 	scheduledDate?: string | null,
+	scheduledDateFrom?: string | null,
+	scheduledDateTo?: string | null,
 	source?: TaskSource | null,
 	includeDeleted?: boolean | null,
 };
@@ -953,6 +955,8 @@ export type TaskFilter_Deserialize = {
 export type TaskFilter_Serialize = {
 	status: TaskStatus | null,
 	scheduledDate: string | null,
+	scheduledDateFrom: string | null,
+	scheduledDateTo: string | null,
 	source: TaskSource | null,
 	includeDeleted: boolean | null,
 };

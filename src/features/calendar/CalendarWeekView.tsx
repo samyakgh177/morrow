@@ -1,5 +1,5 @@
-import { CalendarDays, Clock } from "lucide-react";
-import type { CalendarEvent, TimeFormat, WeekStart } from "../../lib/bindings";
+import { CalendarDays, CheckSquare, Clock, Repeat } from "lucide-react";
+import type { CalendarEvent, TaskExecution, TimeFormat, WeekStart } from "../../lib/bindings";
 import { useUiStore } from "../../stores/ui-store";
 import {
   eventCoversLocalDate,
@@ -13,6 +13,7 @@ interface CalendarWeekViewProps {
   logicalToday: string;
   weekStartsOn: WeekStart;
   events: CalendarEvent[];
+  tasks: TaskExecution[];
   timezone: string;
   timeFormat: TimeFormat;
   onSelectDate: (date: string) => void;
@@ -23,11 +24,13 @@ export function CalendarWeekView({
   logicalToday,
   weekStartsOn,
   events,
+  tasks,
   timezone,
   timeFormat,
   onSelectDate,
 }: CalendarWeekViewProps) {
   const openEventModal = useUiStore((s) => s.openCalendarEventModal);
+  const openTaskModal = useUiStore((s) => s.openCalendarTaskModal);
   const { dates } = getWeekRange(selectedDate, weekStartsOn);
   const weekdayLabels = getOrderedWeekdayLabels(weekStartsOn);
 
@@ -41,6 +44,7 @@ export function CalendarWeekView({
         const dayEvents = events.filter((ev) =>
           eventCoversLocalDate(ev, dateStr, timezone),
         );
+        const dayTasks = tasks.filter((t) => t.scheduledDate === dateStr);
         const allDayEvents = dayEvents.filter((ev) => ev.allDay);
         const timedEvents = dayEvents.filter((ev) => !ev.allDay);
         const isToday = dateStr === logicalToday;
@@ -117,9 +121,50 @@ export function CalendarWeekView({
                 </button>
               ))}
 
-              {dayEvents.length === 0 && (
+              {dayTasks.map((task) => {
+                const isInteractive =
+                  task.source === "manual" || task.source === "recurring";
+                const content = (
+                  <>
+                    <span className="flex items-center gap-1 font-medium text-[var(--text-primary)]">
+                      {task.source === "recurring" ? (
+                        <Repeat className="h-2.5 w-2.5 shrink-0 text-violet-500" />
+                      ) : (
+                        <CheckSquare className="h-2.5 w-2.5 shrink-0 text-[var(--text-secondary)]" />
+                      )}
+                      <span className="truncate">{task.title}</span>
+                    </span>
+                    {task.plannedStart && (
+                      <span className="text-[10px] text-[var(--text-secondary)]">
+                        {task.plannedStart}
+                        {task.plannedEnd ? `–${task.plannedEnd}` : ""}
+                      </span>
+                    )}
+                  </>
+                );
+                const baseClass = `flex w-full flex-col rounded-md border border-dashed border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1.5 py-1 text-left text-[11px] ${
+                  task.status === "done" ? "line-through opacity-60" : ""
+                }`;
+
+                return isInteractive ? (
+                  <button
+                    key={task.id}
+                    type="button"
+                    onClick={() => openTaskModal({ mode: "reschedule", task })}
+                    className={`${baseClass} hover:bg-[var(--bg-muted)]`}
+                  >
+                    {content}
+                  </button>
+                ) : (
+                  <div key={task.id} className={`${baseClass} cursor-default`}>
+                    {content}
+                  </div>
+                );
+              })}
+
+              {dayEvents.length === 0 && dayTasks.length === 0 && (
                 <p className="px-1 text-[11px] text-[var(--text-secondary)]/60">
-                  No events
+                  No items
                 </p>
               )}
             </div>

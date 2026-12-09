@@ -8,6 +8,7 @@ import type {
   CalendarEvent,
   TaskExecution,
 } from "../../lib/bindings";
+import { queryKeys } from "../../lib/query-keys";
 import { useUiStore } from "../../stores/ui-store";
 import { resetRolloverLifecycleForTests } from "../rollover/useRolloverLifecycle";
 import { CalendarPage } from "./CalendarPage";
@@ -30,10 +31,12 @@ const mockCommands = vi.hoisted(() => ({
   stopActiveTimer: vi.fn(),
   switchTimer: vi.fn(),
   setTaskStatus: vi.fn(),
+  createTask: vi.fn(),
   deleteTask: vi.fn(),
   updateTask: vi.fn(),
   rescheduleTask: vi.fn(),
   setRecurringOccurrenceStatus: vi.fn(),
+  updateRecurringOccurrence: vi.fn(),
   deleteRecurringOccurrence: vi.fn(),
   captureInboxItem: vi.fn(),
 }));
@@ -147,6 +150,7 @@ describe("Gate 5A Calendar Day View & Standalone Events", () => {
       recurringModal: null,
       editingRecurringOccurrence: null,
       calendarEventModal: null,
+      calendarTaskModal: null,
     });
     mockCommands.getSettings.mockResolvedValue(
       makeSettings({ defaultCalendarView: "day" }),
@@ -578,5 +582,226 @@ describe("Gate 5A Calendar Day View & Standalone Events", () => {
     );
     expect(await screen.findByRole("region", { name: "Standalone calendar events" })).toBeInTheDocument();
     expect(screen.getByText(/Friday, Jan 15, 2027/)).toBeInTheDocument();
+  });
+
+  it("queries bounded task ranges across Day/Week/Month, creates a manual task, and reschedules manual and recurring tasks without duplicates or false success", async () => {
+    mockCommands.getSettings.mockResolvedValue(
+      makeSettings({ defaultCalendarView: "week", weekStartsOn: "sunday" }),
+    );
+    mockCommands.getLogicalToday.mockResolvedValue("2026-12-31");
+
+    const manualTask = makeTask({
+      id: "t-manual",
+      title: "Manual Budget",
+      scheduledDate: "2026-12-31",
+      originalDate: "2026-12-31",
+      plannedStart: "09:00",
+      plannedEnd: "10:00",
+    });
+    const recurringOcc = makeTask({
+      id: "t-rec-1",
+      source: "recurring",
+      title: "Daily Standup",
+      scheduledDate: "2026-12-31",
+      originalDate: "2026-12-31",
+      plannedStart: "11:00",
+      plannedEnd: "11:15",
+      rolloverPolicy: "never",
+      recurringTaskId: "rt-1",
+    });
+
+    mockCommands.listTasks.mockResolvedValue([manualTask, recurringOcc]);
+    mockCommands.createTask.mockResolvedValue(
+      makeTask({
+        id: "t-created",
+        title: "Calendar Created Task",
+        scheduledDate: "2026-12-31",
+        plannedStart: "15:00",
+        plannedEnd: "16:00",
+      }),
+    );
+    mockCommands.rescheduleTask.mockResolvedValue({
+      ...manualTask,
+      scheduledDate: "2027-01-02",
+      plannedStart: "13:00",
+      plannedEnd: "14:00",
+      version: 2,
+    });
+    mockCommands.updateRecurringOccurrence
+      .mockRejectedValueOnce(new Error("Occurrence locked"))
+      .mockResolvedValueOnce({
+        ...recurringOcc,
+        scheduledDate: "2027-01-01",
+        plannedStart: "10:00",
+        plannedEnd: "10:15",
+        version: 2,
+      });
+
+    const client = makeClient();
+    const invalidateSpy = vi.spyOn(client, "invalidateQueries");
+
+    render(
+      <QueryClientProvider client={client}>
+        <CalendarPage />
+      </QueryClientProvider>,
+    );
+
+    // 1. Bounded task query for Week view (2026-12-27..2027-01-02)
+    await waitFor(() => {
+      expect(mockCommands.listTasks).toHaveBeenCalledWith({
+        scheduledDateFrom: "2026-12-27",
+        scheduledDateTo: "2027-01-02",
+      });
+    });
+
+    const dec31WeekCell = screen.getByTestId("week-day-2026-12-31");
+    expect(within(dec31WeekCell).getByText("Manual Budget")).toBeInTheDocument();
+    expect(within(dec31WeekCell).getByText("Daily Standup")).toBeInTheDocument();
+
+    // Also verify Month view displays both tasks with bounded Month grid range
+    fireEvent.click(screen.getByRole("button", { name: "Month" }));
+    await waitFor(() => {
+      expect(mockCommands.listTasks).toHaveBeenCalledWith({
+        scheduledDateFrom: "2026-11-29",
+        scheduledDateTo: "2027-01-02",
+      });
+    });
+    const dec31MonthCell = screen.getByTestId("month-cell-2026-12-31");
+    expect(within(dec31MonthCell).getByText(/Manual Budget/)).toBeInTheDocument();
+    expect(within(dec31MonthCell).getByText(/Daily Standup/)).toBeInTheDocument();
+
+    // 2. Create manual task from Calendar
+    fireEvent.click(screen.getByRole("button", { name: "New Task" }));
+    const createDialog = await screen.findByRole("dialog", { name: "New calendar task" });
+    fireEvent.change(within(createDialog).getByLabelText("Title"), {
+      target: { value: "Calendar Created Task" },
+    });
+    fireEvent.change(within(createDialog).getByLabelText("Start time"), {
+      target: { value: "15:00" },
+    });
+    fireEvent.change(within(createDialog).getByLabelText("End time"), {
+      target: { value: "16:00" },
+    });
+    fireEvent.click(within(createDialog).getByRole("button", { name: "Create Task" }));
+
+    await waitFor(() => {
+      expect(mockCommands.createTask).toHaveBeenCalledWith({
+        title: "Calendar Created Task",
+        scheduledDate: "2026-12-31",
+        plannedStart: "15:00",
+        plannedEnd: "16:00",
+        priority: "medium",
+        rolloverPolicy: "carry_forward",
+      });
+    });
+    expect(mockCommands.createCalendarEvent).not.toHaveBeenCalled();
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: [...queryKeys.tasks] });
+
+    // 3. Reschedule manual task -> calls rescheduleTask, not updateRecurringOccurrence
+    invalidateSpy.mockClear();
+    fireEvent.click(within(dec31MonthCell).getByText(/Manual Budget/));
+    const manualReschedDialog = await screen.findByRole("dialog", { name: "Reschedule task" });
+    expect(within(manualReschedDialog).getByText("Manual Task")).toBeInTheDocument();
+    fireEvent.change(within(manualReschedDialog).getByLabelText("Scheduled date"), {
+      target: { value: "2027-01-02" },
+    });
+    fireEvent.change(within(manualReschedDialog).getByLabelText("Start time"), {
+      target: { value: "13:00" },
+    });
+    fireEvent.change(within(manualReschedDialog).getByLabelText("End time"), {
+      target: { value: "14:00" },
+    });
+    fireEvent.click(within(manualReschedDialog).getByRole("button", { name: "Save Schedule" }));
+
+    await waitFor(() => {
+      expect(mockCommands.rescheduleTask).toHaveBeenCalledWith({
+        id: "t-manual",
+        scheduledDate: "2027-01-02",
+        plannedStart: "13:00",
+        plannedEnd: "14:00",
+      });
+    });
+    expect(mockCommands.updateRecurringOccurrence).not.toHaveBeenCalled();
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: [...queryKeys.tasks] });
+
+    // 4. Reschedule recurring occurrence: failed attempt keeps dialog open without invalidation; retry succeeds
+    invalidateSpy.mockClear();
+    fireEvent.click(within(dec31MonthCell).getByText(/Daily Standup/));
+    const recReschedDialog = await screen.findByRole("dialog", { name: "Reschedule task" });
+    expect(within(recReschedDialog).getByText("Recurring Occurrence")).toBeInTheDocument();
+    fireEvent.change(within(recReschedDialog).getByLabelText("Scheduled date"), {
+      target: { value: "2027-01-01" },
+    });
+    fireEvent.change(within(recReschedDialog).getByLabelText("Start time"), {
+      target: { value: "10:00" },
+    });
+    fireEvent.change(within(recReschedDialog).getByLabelText("End time"), {
+      target: { value: "10:15" },
+    });
+    fireEvent.click(within(recReschedDialog).getByRole("button", { name: "Save Schedule" }));
+
+    expect(await within(recReschedDialog).findByRole("alert")).toHaveTextContent(
+      "Occurrence locked",
+    );
+    expect(invalidateSpy).not.toHaveBeenCalledWith({ queryKey: [...queryKeys.recurrence] });
+
+    fireEvent.click(within(recReschedDialog).getByRole("button", { name: "Save Schedule" }));
+    await waitFor(() => {
+      expect(mockCommands.updateRecurringOccurrence).toHaveBeenLastCalledWith({
+        occurrenceId: "t-rec-1",
+        scheduledDate: "2027-01-01",
+        plannedStart: "10:00",
+        plannedEnd: "10:15",
+      });
+    });
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: [...queryKeys.recurrence] });
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: [...queryKeys.tasks] });
+  });
+
+  it("renders plan tasks as noninteractive in Week and Month views without opening CalendarTaskModal", async () => {
+    mockCommands.getSettings.mockResolvedValue(
+      makeSettings({ defaultCalendarView: "week", weekStartsOn: "sunday" }),
+    );
+    mockCommands.getLogicalToday.mockResolvedValue("2026-12-31");
+
+    const planTask = makeTask({
+      id: "t-plan-1",
+      source: "plan",
+      title: "Read Rust Chapter 4",
+      scheduledDate: "2026-12-31",
+      originalDate: "2026-12-31",
+      plannedStart: "10:00",
+      plannedEnd: "10:45",
+      rolloverPolicy: "never",
+      planTaskId: "pt-1",
+      planDaySessionId: "pds-1",
+      snapshotPlanName: "Rust Study",
+      snapshotDayNumber: 2,
+    });
+    mockCommands.listTasks.mockResolvedValue([planTask]);
+
+    const client = makeClient();
+    render(
+      <QueryClientProvider client={client}>
+        <CalendarPage />
+      </QueryClientProvider>,
+    );
+
+    const dec31WeekCell = await screen.findByTestId("week-day-2026-12-31");
+    const weekPlanEl = within(dec31WeekCell).getByText("Read Rust Chapter 4");
+    expect(within(dec31WeekCell).queryByRole("button", { name: /Read Rust Chapter 4/i })).not.toBeInTheDocument();
+    fireEvent.click(weekPlanEl);
+    expect(screen.queryByRole("dialog", { name: "Reschedule task" })).not.toBeInTheDocument();
+    expect(mockCommands.rescheduleTask).not.toHaveBeenCalled();
+    expect(mockCommands.updateRecurringOccurrence).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Month" }));
+    const dec31MonthCell = await screen.findByTestId("month-cell-2026-12-31");
+    const monthPlanEl = within(dec31MonthCell).getByText(/Read Rust Chapter 4/);
+    expect(within(dec31MonthCell).queryByRole("button", { name: /Read Rust Chapter 4/i })).not.toBeInTheDocument();
+    fireEvent.click(monthPlanEl);
+    expect(screen.queryByRole("dialog", { name: "Reschedule task" })).not.toBeInTheDocument();
+    expect(mockCommands.rescheduleTask).not.toHaveBeenCalled();
+    expect(mockCommands.updateRecurringOccurrence).not.toHaveBeenCalled();
   });
 });

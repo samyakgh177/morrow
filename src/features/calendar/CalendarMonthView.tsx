@@ -1,5 +1,5 @@
-import { CalendarDays, Clock } from "lucide-react";
-import type { CalendarEvent, TimeFormat, WeekStart } from "../../lib/bindings";
+import { CalendarDays, CheckSquare, Clock, Repeat } from "lucide-react";
+import type { CalendarEvent, TaskExecution, TimeFormat, WeekStart } from "../../lib/bindings";
 import { useUiStore } from "../../stores/ui-store";
 import {
   eventCoversLocalDate,
@@ -13,6 +13,7 @@ interface CalendarMonthViewProps {
   logicalToday: string;
   weekStartsOn: WeekStart;
   events: CalendarEvent[];
+  tasks: TaskExecution[];
   timezone: string;
   timeFormat: TimeFormat;
   onSelectDate: (date: string) => void;
@@ -23,11 +24,13 @@ export function CalendarMonthView({
   logicalToday,
   weekStartsOn,
   events,
+  tasks,
   timezone,
   timeFormat,
   onSelectDate,
 }: CalendarMonthViewProps) {
   const openEventModal = useUiStore((s) => s.openCalendarEventModal);
+  const openTaskModal = useUiStore((s) => s.openCalendarTaskModal);
   const { cells } = getMonthGrid(selectedDate, weekStartsOn);
   const weekdayLabels = getOrderedWeekdayLabels(weekStartsOn);
 
@@ -46,6 +49,7 @@ export function CalendarMonthView({
           const dayEvents = events.filter((ev) =>
             eventCoversLocalDate(ev, cell.date, timezone),
           );
+          const dayTasks = tasks.filter((t) => t.scheduledDate === cell.date);
           const isToday = cell.date === logicalToday;
           const isSelected = cell.date === selectedDate;
 
@@ -106,6 +110,42 @@ export function CalendarMonthView({
                     </span>
                   </button>
                 ))}
+
+                {dayTasks.map((task) => {
+                  const isInteractive =
+                    task.source === "manual" || task.source === "recurring";
+                  const content = (
+                    <>
+                      {task.source === "recurring" ? (
+                        <Repeat className="h-2.5 w-2.5 shrink-0 text-violet-500" />
+                      ) : (
+                        <CheckSquare className="h-2.5 w-2.5 shrink-0 text-[var(--text-secondary)]" />
+                      )}
+                      <span className="truncate">
+                        {task.plannedStart ? `${task.plannedStart} ` : ""}
+                        {task.title}
+                      </span>
+                    </>
+                  );
+                  const baseClass = `flex w-full items-center gap-1 rounded border border-dashed border-[var(--border-subtle)] px-1.5 py-0.5 text-left text-[10px] ${
+                    task.status === "done" ? "line-through opacity-60" : ""
+                  }`;
+
+                  return isInteractive ? (
+                    <button
+                      key={task.id}
+                      type="button"
+                      onClick={() => openTaskModal({ mode: "reschedule", task })}
+                      className={`${baseClass} hover:bg-[var(--bg-muted)]`}
+                    >
+                      {content}
+                    </button>
+                  ) : (
+                    <div key={task.id} className={`${baseClass} cursor-default`}>
+                      {content}
+                    </div>
+                  );
+                })}
               </div>
             </div>
           );
