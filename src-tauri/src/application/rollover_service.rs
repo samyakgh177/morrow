@@ -10,7 +10,7 @@ use crate::domain::id::IdGenerator;
 use crate::domain::rollover::{
     CarryDismissedPayload, CarryOverSnapshot, RolloverAction, RolloverSummary,
     apply_carry_forward, classify_automatic_rollover, is_dismissed_for_overdue_date,
-    validate_prompt_resolution_candidate,
+    validate_confirm_candidate, validate_prompt_resolution_candidate,
 };
 use crate::domain::task::{TaskEvent, TaskEventType, TaskExecution};
 use crate::infrastructure::db::Database;
@@ -40,15 +40,6 @@ impl RolloverService {
             let settings = settings_repo::get(tx)?;
             let logical_today = settings.clock_config()?.logical_day(now_utc);
             let logical_today_str = logical_today.format("%Y-%m-%d").to_string();
-
-            if !settings.auto_rollover_enabled {
-                return Ok(RolloverSummary {
-                    logical_today: logical_today_str,
-                    auto_rollover_enabled: false,
-                    carried_over: Vec::new(),
-                    pending_asks: Vec::new(),
-                });
-            }
 
             let candidates = task_repo::list_overdue_manual_candidates(tx, &logical_today_str)?;
             let mut next_order: Option<i32> = None;
@@ -90,7 +81,7 @@ impl RolloverService {
 
             Ok(RolloverSummary {
                 logical_today: logical_today_str,
-                auto_rollover_enabled: true,
+                auto_rollover_enabled: settings.auto_rollover_enabled,
                 carried_over,
                 pending_asks,
             })
@@ -103,10 +94,6 @@ impl RolloverService {
 
         self.db.read(|tx| {
             let settings = settings_repo::get(tx)?;
-            if !settings.auto_rollover_enabled {
-                return Ok(Vec::new());
-            }
-
             let logical_today = settings.clock_config()?.logical_day(now_utc);
             let logical_today_str = logical_today.format("%Y-%m-%d").to_string();
             let candidates = task_repo::list_overdue_manual_candidates(tx, &logical_today_str)?;
@@ -144,8 +131,7 @@ impl RolloverService {
             let mut validated_tasks = Vec::with_capacity(task_ids.len());
             for id in &task_ids {
                 let task = task_repo::get(tx, id, true)?;
-                let overdue_date =
-                    validate_prompt_resolution_candidate(&task, logical_today, &settings)?;
+                let overdue_date = validate_confirm_candidate(&task, logical_today)?;
                 let events = task_event_repo::list_for_task(tx, &task.id)?;
                 if is_dismissed_for_overdue_date(&events, &overdue_date) {
                     return Err(AppError::Validation(

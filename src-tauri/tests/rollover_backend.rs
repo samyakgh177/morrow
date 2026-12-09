@@ -219,7 +219,7 @@ fn rollover_policies_dates_global_toggles_and_carry_fields_behave_as_specified()
         })
         .unwrap();
 
-    // auto_rollover_enabled = false skips BOTH carry_forward moves and pending ask prompts.
+    // auto_rollover_enabled = false skips automatic carry_forward moves while surfacing ask prompts.
     settings
         .update_settings(UpdateSettingsInput {
             auto_rollover_enabled: Some(false),
@@ -229,8 +229,13 @@ fn rollover_policies_dates_global_toggles_and_carry_fields_behave_as_specified()
     let disabled = rollover.run_rollover().unwrap();
     assert!(!disabled.auto_rollover_enabled);
     assert!(disabled.carried_over.is_empty());
-    assert!(disabled.pending_asks.is_empty());
-    assert!(rollover.list_pending_rollover_tasks().unwrap().is_empty());
+    assert_eq!(disabled.pending_asks.len(), 1);
+    assert_eq!(disabled.pending_asks[0].id, overdue_ask.id);
+    assert_eq!(rollover.list_pending_rollover_tasks().unwrap().len(), 1);
+    assert_eq!(
+        tasks.get_task(&overdue_cf.id).unwrap().scheduled_date.as_deref(),
+        Some("2026-05-08")
+    );
 
     // Re-enable auto_rollover_enabled and turn on ask_before_carry_forward: both carry_forward
     // and ask surface as pending_asks; neither carries silently; never stays ignored.
@@ -726,4 +731,126 @@ fn concurrent_run_rollover_calls_move_each_eligible_task_exactly_once() {
         assert_eq!(events.len(), 2);
         assert_eq!(events[1].event_type, TaskEventType::CarriedOver);
     }
+}
+
+#[test]
+fn disabled_auto_rollover_preserves_ask_prompts_and_allows_explicit_confirmation() {
+    let (_dir, _db, _clock, settings, tasks, rollover) = setup_services(
+        "g2b_auto_disabled",
+        Utc.with_ymd_and_hms(2026, 5, 10, 10, 0, 0).unwrap(),
+    );
+
+    let cf_task = tasks
+        .create_task(CreateTaskInput {
+            title: "Overdue carry_forward".into(),
+            scheduled_date: Some("2026-05-08".into()),
+            planned_start: Some("09:00".into()),
+            planned_end: Some("10:00".into()),
+            rollover_policy: Some(RolloverPolicy::CarryForward),
+            ..Default::default()
+        })
+        .unwrap();
+    let ask_task = tasks
+        .create_task(CreateTaskInput {
+            title: "Overdue ask".into(),
+            scheduled_date: Some("2026-05-08".into()),
+            rollover_policy: Some(RolloverPolicy::Ask),
+            ..Default::default()
+        })
+        .unwrap();
+    let never_task = tasks
+        .create_task(CreateTaskInput {
+            title: "Overdue never".into(),
+            scheduled_date: Some("2026-05-08".into()),
+            rollover_policy: Some(RolloverPolicy::Never),
+            ..Default::default()
+        })
+        .unwrap();
+
+    // 1. auto_rollover_enabled = false, ask_before_carry_forward = false:
+    //    - carry_forward tasks do not move automatically
+    //    - ask tasks remain visible in pending_asks & list_pending_rollover_tasks
+    //    - never tasks remain untouched
+    settings
+        .update_settings(UpdateSettingsInput {
+            auto_rollover_enabled: Some(false),
+            ask_before_carry_forward: Some(false),
+            ..Default::default()
+        })
+        .unwrap();
+
+    let s1 = rollover.run_rollover().unwrap();
+    let s2 = rollover.run_rollover().unwrap();
+    assert!(!s1.auto_rollover_enabled);
+    assert!(s1.carried_over.is_empty());
+    assert!(s2.carried_over.is_empty());
+    assert_eq!(s1.pending_asks.len(), 1);
+    assert_eq!(s1.pending_asks[0].id, ask_task.id);
+    assert_eq!(s2.pending_asks.len(), 1);
+    assert_eq!(rollover.list_pending_rollover_tasks().unwrap().len(), 1);
+    assert_eq!(
+        tasks.get_task(&cf_task.id).unwrap().scheduled_date.as_deref(),
+        Some("2026-05-08")
+    );
+    assert_eq!(tasks.list_task_events(&cf_task.id).unwrap().len(), 1);
+    assert_eq!(tasks.list_task_events(&ask_task.id).unwrap().len(), 1);
+    assert_eq!(tasks.list_task_events(&never_task.id).unwrap().len(), 1);
+
+    // 2. auto_rollover_enabled = false, ask_before_carry_forward = true:
+    //    - both carry_forward and ask surface as prompts
+    //    - repeated calls do not move tasks or create duplicate audit events
+    settings
+        .update_settings(UpdateSettingsInput {
+            ask_before_carry_forward: Some(true),
+            ..Default::default()
+        })
+        .unwrap();
+
+    let p1 = rollover.run_rollover().unwrap();
+    let p2 = rollover.run_rollover().unwrap();
+    assert!(p1.carried_over.is_empty());
+    assert!(p2.carried_over.is_empty());
+    assert_eq!(p1.pending_asks.len(), 2);
+    assert_eq!(p2.pending_asks.len(), 2);
+    assert_eq!(rollover.list_pending_rollover_tasks().unwrap().len(), 2);
+    assert_eq!(tasks.list_task_events(&cf_task.id).unwrap().len(), 1);
+    assert_eq!(tasks.list_task_events(&ask_task.id).unwrap().len(), 1);
+
+    // Reset ask_before_carry_forward = false before testing explicit confirm on both
+    // carry_forward and ask while auto_rollover_enabled remains false.
+    settings
+        .update_settings(UpdateSettingsInput {
+            ask_before_carry_forward: Some(false),
+            ..Default::default()
+        })
+        .unwrap();
+
+    // 3. Explicit confirmation works for both ask and carry_forward when auto rollover is off;
+    //    never still remains rejected.
+    assert!(
+        rollover
+            .confirm_task_rollover(vec![never_task.id.clone()])
+            .is_err()
+    );
+    let confirmed = rollover
+        .confirm_task_rollover(vec![ask_task.id.clone(), cf_task.id.clone()])
+        .expect("explicit confirmation succeeds even when auto_rollover_enabled = false");
+    assert_eq!(confirmed.len(), 2);
+    assert_eq!(confirmed[0].scheduled_date.as_deref(), Some("2026-05-10"));
+    assert_eq!(confirmed[1].scheduled_date.as_deref(), Some("2026-05-10"));
+    assert_eq!(confirmed[1].original_date.as_deref(), Some("2026-05-08"));
+    assert_eq!(confirmed[1].planned_start, None);
+    assert_eq!(confirmed[1].planned_end, None);
+
+    // 4. Subsequent run_rollover calls after confirmation remain idempotent with no duplicates.
+    let post = rollover.run_rollover().unwrap();
+    assert!(post.carried_over.is_empty());
+    assert!(post.pending_asks.is_empty());
+    assert_eq!(tasks.list_task_events(&ask_task.id).unwrap().len(), 2);
+    assert_eq!(tasks.list_task_events(&cf_task.id).unwrap().len(), 2);
+    assert_eq!(
+        tasks.get_task(&never_task.id).unwrap().scheduled_date.as_deref(),
+        Some("2026-05-08")
+    );
+    assert_eq!(tasks.list_task_events(&never_task.id).unwrap().len(), 1);
 }

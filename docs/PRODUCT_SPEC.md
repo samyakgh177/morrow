@@ -91,8 +91,8 @@ The **Today** landing screen surfaces:
 - **Priorities:** `low`, `medium`, `high`, `urgent`.
 - **Sources:** Exactly one of `manual`, `plan`, or `recurring` per task occurrence.
 - **Rollover policies:** `carry_forward` (default for ordinary manual tasks), `ask`, `never`.
-  - `auto_rollover_enabled` (`true` by default): when `false`, automatic rollover skips both `carry_forward` moves and pending `ask` prompts.
-  - `ask_before_carry_forward` (`false` by default): tasks with `ask` always prompt when automatic rollover is enabled; when `ask_before_carry_forward` is `true`, overdue `carry_forward` tasks also prompt instead of moving automatically.
+  - `auto_rollover_enabled` (`true` by default): when `false`, automatic rollover does not automatically carry forward `carry_forward` tasks, while pending `ask` prompts (and `carry_forward` prompts when `ask_before_carry_forward` is `true`) continue to surface and explicit user confirmation still carries tasks forward.
+  - `ask_before_carry_forward` (`false` by default): tasks with `ask` always prompt; when `ask_before_carry_forward` is `true`, overdue `carry_forward` tasks also prompt instead of moving automatically.
   - `carry_forward`: moves eligible unfinished manual occurrences to logical Today while preserving `original_date`, clearing `planned_start`/`planned_end`, appending `sort_order` to the end of logical Today, and recording a `carried_over` audit event.
   - `ask`: leaves the occurrence on its original date until the user confirms carrying it forward (same move + `carried_over` event) or dismisses it (`carry_dismissed` event scoped to `(task_id, overdue_scheduled_date)`, suppressing re-prompts for that overdue date unless manually rescheduled to another date).
   - `never`: retains the occurrence on its original date without prompting.

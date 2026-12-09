@@ -86,9 +86,6 @@ pub fn classify_automatic_rollover(
     if !is_overdue_manual_candidate(task, logical_today) {
         return RolloverAction::Ignore;
     }
-    if !settings.auto_rollover_enabled {
-        return RolloverAction::Ignore;
-    }
 
     match task.rollover_policy {
         RolloverPolicy::Never => RolloverAction::Ignore,
@@ -99,8 +96,10 @@ pub fn classify_automatic_rollover(
                 } else {
                     RolloverAction::PendingAsk
                 }
-            } else {
+            } else if settings.auto_rollover_enabled {
                 RolloverAction::CarryForward
+            } else {
+                RolloverAction::Ignore
             }
         }
         RolloverPolicy::Ask => {
@@ -130,11 +129,45 @@ pub fn is_overdue_manual_candidate(task: &TaskExecution, logical_today: NaiveDat
     parsed < logical_today
 }
 
-/// Validates that a task is an active overdue promptable manual task for explicit `confirm`/`dismiss`.
+/// Validates that a task is an active overdue manual task eligible for explicit rollover confirmation.
+pub fn validate_confirm_candidate(
+    task: &TaskExecution,
+    logical_today: NaiveDate,
+) -> AppResult<String> {
+    let date_str = validate_overdue_active_manual(task, logical_today)?;
+    if task.rollover_policy == RolloverPolicy::Never {
+        return Err(AppError::Validation(
+            "Tasks with rollover_policy 'never' cannot be carried forward via rollover."
+                .into(),
+        ));
+    }
+    Ok(date_str)
+}
+
+/// Validates that a task is an active overdue promptable manual task for explicit `dismiss`.
 pub fn validate_prompt_resolution_candidate(
     task: &TaskExecution,
     logical_today: NaiveDate,
     settings: &AppSettings,
+) -> AppResult<String> {
+    let date_str = validate_overdue_active_manual(task, logical_today)?;
+    let promptable = match task.rollover_policy {
+        RolloverPolicy::Ask => true,
+        RolloverPolicy::CarryForward => settings.ask_before_carry_forward,
+        RolloverPolicy::Never => false,
+    };
+    if !promptable {
+        return Err(AppError::Validation(
+            "Task rollover policy does not support ask-prompt dismissal.".into(),
+        ));
+    }
+
+    Ok(date_str)
+}
+
+fn validate_overdue_active_manual(
+    task: &TaskExecution,
+    logical_today: NaiveDate,
 ) -> AppResult<String> {
     task.ensure_mutable_manual()?;
 
@@ -157,18 +190,6 @@ pub fn validate_prompt_resolution_candidate(
                 .into(),
         ));
     }
-
-    let promptable = match task.rollover_policy {
-        RolloverPolicy::Ask => true,
-        RolloverPolicy::CarryForward => settings.ask_before_carry_forward,
-        RolloverPolicy::Never => false,
-    };
-    if !promptable {
-        return Err(AppError::Validation(
-            "Task rollover policy does not support ask-prompt confirmation or dismissal.".into(),
-        ));
-    }
-
     Ok(date_str.clone())
 }
 
@@ -308,14 +329,30 @@ mod tests {
             RolloverAction::PendingAsk
         );
 
-        // auto_rollover_enabled = false suppresses both carry_forward and ask prompts
+        // auto_rollover_enabled = false with ask_before_carry_forward = true still surfaces both
         settings.auto_rollover_enabled = false;
+        assert_eq!(
+            classify_automatic_rollover(&cf_overdue, today, &settings, false),
+            RolloverAction::PendingAsk
+        );
+        assert_eq!(
+            classify_automatic_rollover(&ask_overdue, today, &settings, false),
+            RolloverAction::PendingAsk
+        );
+
+        // auto_rollover_enabled = false with ask_before_carry_forward = false skips carry_forward
+        // automatic move while continuing to surface Ask prompts
+        settings.ask_before_carry_forward = false;
         assert_eq!(
             classify_automatic_rollover(&cf_overdue, today, &settings, false),
             RolloverAction::Ignore
         );
         assert_eq!(
             classify_automatic_rollover(&ask_overdue, today, &settings, false),
+            RolloverAction::PendingAsk
+        );
+        assert_eq!(
+            classify_automatic_rollover(&never_overdue, today, &settings, false),
             RolloverAction::Ignore
         );
     }
