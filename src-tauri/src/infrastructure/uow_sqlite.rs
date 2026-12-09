@@ -1,3 +1,4 @@
+use std::io::Write;
 use std::panic::AssertUnwindSafe;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -7,28 +8,66 @@ use r2d2_sqlite::SqliteConnectionManager;
 use rusqlite::{Connection, Transaction, TransactionBehavior};
 
 use crate::domain::error::{AppError, AppResult};
-use crate::domain::uow::{CommitPreparer, ReadRepos, SettingsRepository, UnitOfWork, WriteRepos};
+use crate::domain::uow::{
+    CommitPreparer, PreparedCommit, ReadRepos, SettingsRepository, UnitOfWork, WriteReport,
+    WriteRepos,
+};
 use crate::infrastructure::db::DatabaseManager;
 use crate::infrastructure::error_map::{map_pool_error, map_sqlite_error};
 use crate::infrastructure::sqlite_repos::settings_repo::SqliteSettingsRepo;
 
+type WarningReporter = Arc<dyn Fn(&str) + Send + Sync>;
+
+fn default_warning_reporter(msg: &str) {
+    // Use fallible Write::write_all instead of eprintln! so stderr I/O failures cannot panic.
+    let mut stderr = std::io::stderr().lock();
+    let _ = stderr.write_all(msg.as_bytes());
+    let _ = stderr.write_all(b"\n");
+}
+
 /// Concrete SQLite Unit-of-Work separating read-pool queries from panic-safe serialized writes.
 pub struct SqliteUnitOfWork {
     db: Arc<DatabaseManager>,
+    publication_failures: AtomicUsize,
     post_commit_failures: AtomicUsize,
+    warning_reporter: WarningReporter,
 }
 
 impl SqliteUnitOfWork {
     pub fn new(db: Arc<DatabaseManager>) -> Self {
         Self {
             db,
+            publication_failures: AtomicUsize::new(0),
             post_commit_failures: AtomicUsize::new(0),
+            warning_reporter: Arc::new(default_warning_reporter),
         }
+    }
+
+    /// Constructs a Unit-of-Work with a custom warning reporter (used to verify non-panicking reporting).
+    pub fn with_warning_reporter(db: Arc<DatabaseManager>, warning_reporter: WarningReporter) -> Self {
+        Self {
+            db,
+            publication_failures: AtomicUsize::new(0),
+            post_commit_failures: AtomicUsize::new(0),
+            warning_reporter,
+        }
+    }
+
+    /// Number of isolated post-commit publication panics observed on this Unit-of-Work instance.
+    pub fn publication_failure_count(&self) -> usize {
+        self.publication_failures.load(Ordering::SeqCst)
     }
 
     /// Number of isolated post-commit hook panics observed on this Unit-of-Work instance.
     pub fn post_commit_failure_count(&self) -> usize {
         self.post_commit_failures.load(Ordering::SeqCst)
+    }
+
+    fn emit_warning_safely(&self, msg: &str) {
+        let reporter = &self.warning_reporter;
+        let _ = std::panic::catch_unwind(AssertUnwindSafe(|| {
+            reporter(msg);
+        }));
     }
 }
 
@@ -91,17 +130,6 @@ impl<'tx, 'conn> WriteRepos for SqliteWriteScope<'tx, 'conn> {
     }
 }
 
-fn commit_with_preparers(
-    preparers: &mut Vec<Box<dyn CommitPreparer>>,
-    commit_fn: &mut dyn FnMut() -> AppResult<()>,
-) -> AppResult<()> {
-    if let Some(preparer) = preparers.pop() {
-        preparer.around_commit(&mut || commit_with_preparers(preparers, commit_fn))
-    } else {
-        commit_fn()
-    }
-}
-
 impl UnitOfWork for SqliteUnitOfWork {
     fn read_with(&self, f: &mut dyn FnMut(&dyn ReadRepos) -> AppResult<()>) -> AppResult<()> {
         let conn: PooledConnection<SqliteConnectionManager> =
@@ -110,7 +138,10 @@ impl UnitOfWork for SqliteUnitOfWork {
         f(&scope)
     }
 
-    fn write_with(&self, f: &mut dyn FnMut(&mut dyn WriteRepos) -> AppResult<()>) -> AppResult<()> {
+    fn write_with(
+        &self,
+        f: &mut dyn FnMut(&mut dyn WriteRepos) -> AppResult<()>,
+    ) -> AppResult<WriteReport> {
         let mut guard = self
             .db
             .writer()
@@ -123,8 +154,7 @@ impl UnitOfWork for SqliteUnitOfWork {
         let mut preparers: Vec<Box<dyn CommitPreparer>> = Vec::new();
         let mut hooks: Vec<Box<dyn FnOnce() + Send>> = Vec::new();
 
-        // Catch any panic inside the write closure before it unwinds through `guard`
-        // (which would poison the writer mutex) and explicitly roll back the transaction.
+        // Phase 1: Execute write closure with panic isolation so writer mutex is never poisoned.
         let closure_outcome = std::panic::catch_unwind(AssertUnwindSafe(|| {
             let mut scope = SqliteWriteScope::new(&tx);
             let res = f(&mut scope);
@@ -146,43 +176,58 @@ impl UnitOfWork for SqliteUnitOfWork {
             }
         }
 
-        let mut tx_opt = Some(tx);
-        let commit_outcome = std::panic::catch_unwind(AssertUnwindSafe(|| {
-            commit_with_preparers(&mut preparers, &mut || {
-                let tx_to_commit = tx_opt
-                    .take()
-                    .expect("commit_fn must be invoked at most once");
-                tx_to_commit.commit().map_err(map_sqlite_error)
-            })
-        }));
-
-        match commit_outcome {
-            Ok(Ok(())) => {}
-            Ok(Err(err)) => {
-                if let Some(uncommitted) = tx_opt.take() {
-                    let _ = uncommitted.rollback();
+        // Phase 2: Acquire all commit-publication synchronization BEFORE SQLite COMMIT.
+        // Any error or panic here aborts before COMMIT and rolls back the transaction cleanly.
+        let mut prepared_guards: Vec<Box<dyn PreparedCommit<'_>>> =
+            Vec::with_capacity(preparers.len());
+        for preparer in &preparers {
+            let prep_outcome = std::panic::catch_unwind(AssertUnwindSafe(|| preparer.prepare()));
+            match prep_outcome {
+                Ok(Ok(prepared)) => prepared_guards.push(prepared),
+                Ok(Err(err)) => {
+                    drop(prepared_guards);
+                    let _ = tx.rollback();
+                    return Err(err);
                 }
-                return Err(err);
-            }
-            Err(_) => {
-                if let Some(uncommitted) = tx_opt.take() {
-                    let _ = uncommitted.rollback();
+                Err(_) => {
+                    drop(prepared_guards);
+                    let _ = tx.rollback();
+                    return Err(AppError::TransactionPanicked);
                 }
-                return Err(AppError::TransactionPanicked);
             }
         }
 
-        // The SQLite transaction is now durably committed. Isolate every post-commit hook
-        // so one panic cannot poison the writer mutex, skip remaining hooks, or report rollback.
-        for hook in hooks {
-            if std::panic::catch_unwind(AssertUnwindSafe(hook)).is_err() {
-                self.post_commit_failures.fetch_add(1, Ordering::SeqCst);
-                eprintln!(
-                    "Morrow warning: isolated panic in post-commit hook after transaction commit"
+        // Phase 3: Commit SQLite directly while prepared guards hold their publication locks.
+        // If COMMIT fails, drop guards without publishing so in-memory state remains unchanged.
+        if let Err(err) = tx.commit() {
+            drop(prepared_guards);
+            return Err(map_sqlite_error(err));
+        }
+
+        // Phase 4: SQLite COMMIT succeeded durably. Execute each prepared publication step and
+        // each post-commit hook with per-callback panic isolation. Never claim rollback here.
+        let mut report = WriteReport::default();
+
+        for prepared in prepared_guards {
+            if std::panic::catch_unwind(AssertUnwindSafe(move || prepared.publish())).is_err() {
+                self.publication_failures.fetch_add(1, Ordering::SeqCst);
+                report.publication_failures += 1;
+                self.emit_warning_safely(
+                    "Morrow warning: isolated panic in post-commit state publication after SQLite commit",
                 );
             }
         }
 
-        Ok(())
+        for hook in hooks {
+            if std::panic::catch_unwind(AssertUnwindSafe(hook)).is_err() {
+                self.post_commit_failures.fetch_add(1, Ordering::SeqCst);
+                report.hook_failures += 1;
+                self.emit_warning_safely(
+                    "Morrow warning: isolated panic in post-commit hook after SQLite commit",
+                );
+            }
+        }
+
+        Ok(report)
     }
 }

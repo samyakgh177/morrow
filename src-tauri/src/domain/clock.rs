@@ -2,7 +2,7 @@ use chrono::{DateTime, Duration, NaiveDate, NaiveTime, SecondsFormat, Utc};
 use chrono_tz::Tz;
 
 use crate::domain::error::AppResult;
-use crate::domain::uow::CommitPreparer;
+use crate::domain::uow::{CommitPreparer, PreparedCommit};
 
 /// Atomic configuration snapshot governing local logical-day calculations.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -17,6 +17,10 @@ pub trait Clock: Send + Sync {
     fn now_utc(&self) -> DateTime<Utc>;
 
     /// Returns a consistent atomic configuration snapshot (`timezone` and `day_start_time`).
+    ///
+    /// Implementations backed by synchronized state must fail loudly rather than silently returning
+    /// stale or fabricated defaults if their lock was externally poisoned. Callers that can
+    /// propagate errors should prefer [`Clock::try_config`] and [`Clock::try_logical_today`].
     fn config(&self) -> ClockConfig;
 
     /// Fallible configuration snapshot read that surfaces lock poisoning explicitly.
@@ -58,7 +62,8 @@ pub trait Clock: Send + Sync {
 
 /// Synchronizes in-memory clock configuration across database commit without exposing persistence internals.
 pub trait ClockConfigSink: Send + Sync {
-    /// Prepares an atomic commit participant that locks clock publication around DB commit.
+    /// Returns a commit preparer that acquires clock synchronization before commit and publishes
+    /// `config` infallibly once SQLite commits.
     fn prepare_publish(&self, config: ClockConfig) -> Box<dyn CommitPreparer>;
 }
 
@@ -66,14 +71,17 @@ pub trait ClockConfigSink: Send + Sync {
 #[derive(Debug, Default, Clone, Copy)]
 pub struct NoopClockConfigSink;
 
+struct NoopPreparedCommit;
+
+impl<'a> PreparedCommit<'a> for NoopPreparedCommit {
+    fn publish(self: Box<Self>) {}
+}
+
 struct NoopCommitPreparer;
 
 impl CommitPreparer for NoopCommitPreparer {
-    fn around_commit(
-        self: Box<Self>,
-        commit_fn: &mut dyn FnMut() -> AppResult<()>,
-    ) -> AppResult<()> {
-        commit_fn()
+    fn prepare<'a>(&'a self) -> AppResult<Box<dyn PreparedCommit<'a> + 'a>> {
+        Ok(Box::new(NoopPreparedCommit))
     }
 }
 

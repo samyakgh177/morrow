@@ -14,7 +14,7 @@ use morrow_lib::domain::error::{AppError, AppResult};
 use morrow_lib::domain::settings::{
     Theme, TimeFormat, TodayLayout, UpdateSettingsInput, WeekStart, validate_hh_mm,
 };
-use morrow_lib::domain::uow::{CommitPreparer, UnitOfWorkExt};
+use morrow_lib::domain::uow::{CommitOutcome, CommitPreparer, PreparedCommit, UnitOfWorkExt};
 use morrow_lib::infrastructure::clock::SystemClock;
 use morrow_lib::infrastructure::db::DatabaseManager;
 use morrow_lib::infrastructure::migrations::migrations;
@@ -547,13 +547,10 @@ fn uow_post_commit_hook_panic_is_isolated_preserves_commit_and_runs_remaining_ho
 }
 
 #[test]
-fn prepare_commit_failure_aborts_database_commit() {
+fn prepare_commit_failure_and_commit_failure_preserve_clock_and_rollback() {
     struct FailingPreparer;
     impl CommitPreparer for FailingPreparer {
-        fn around_commit(
-            self: Box<Self>,
-            _commit_fn: &mut dyn FnMut() -> AppResult<()>,
-        ) -> AppResult<()> {
+        fn prepare<'a>(&'a self) -> AppResult<Box<dyn PreparedCommit<'a> + 'a>> {
             Err(AppError::ClockLockPoisoned)
         }
     }
@@ -563,7 +560,11 @@ fn prepare_commit_failure_aborts_database_commit() {
         DatabaseManager::open_with_timezone_detector(dir.db_path(), || Some("UTC".into()))
             .expect("open db"),
     );
-    let uow = Arc::new(SqliteUnitOfWork::new(db));
+    let uow = Arc::new(SqliteUnitOfWork::new(Arc::clone(&db)));
+    let clock = Arc::new(SystemClock::new(ClockConfig {
+        timezone: UTC,
+        day_start_time: NaiveTime::from_hms_opt(4, 0, 0).unwrap(),
+    }));
 
     let res = uow.write(|repos| {
         let mut s = repos.settings().get()?;
@@ -577,6 +578,198 @@ fn prepare_commit_failure_aborts_database_commit() {
     let current = uow.read(|r| r.settings().get()).unwrap();
     assert_eq!(current.theme, Theme::System);
     assert_eq!(current.version, 1);
+
+    // When a subsequent preparer aborts during prepare() after SystemClock already locked
+    // its RwLock, SQLite COMMIT does not run and SystemClock remains unchanged and unpoisoned.
+    let commit_fail_res = uow.write(|repos| {
+        let mut s = repos.settings().get()?;
+        s.timezone = "Asia/Tokyo".into();
+        s.day_start_time = "09:00".into();
+        repos.settings().update(&s)?;
+
+        struct SecondFailingPreparer;
+        impl CommitPreparer for SecondFailingPreparer {
+            fn prepare<'a>(&'a self) -> AppResult<Box<dyn PreparedCommit<'a> + 'a>> {
+                Err(AppError::Validation("second preparer aborted".into()))
+            }
+        }
+
+        use morrow_lib::domain::clock::ClockConfigSink;
+        repos.prepare_commit(clock.prepare_publish(ClockConfig {
+            timezone: Asia::Tokyo,
+            day_start_time: NaiveTime::from_hms_opt(9, 0, 0).unwrap(),
+        }));
+        repos.prepare_commit(Box::new(SecondFailingPreparer));
+        Ok(())
+    });
+
+    assert!(matches!(commit_fail_res, Err(AppError::Validation(_))));
+    assert_eq!(
+        clock.try_config().expect("SystemClock lock not poisoned"),
+        ClockConfig {
+            timezone: UTC,
+            day_start_time: NaiveTime::from_hms_opt(4, 0, 0).unwrap(),
+        }
+    );
+    let after = uow.read(|r| r.settings().get()).unwrap();
+    assert_eq!(after.timezone, "UTC");
+    assert_eq!(after.version, 1);
+}
+
+#[test]
+fn preparer_panic_before_commit_rolls_back_and_keeps_writer_usable() {
+    struct PanickingBeforeCommitPreparer;
+    impl CommitPreparer for PanickingBeforeCommitPreparer {
+        fn prepare<'a>(&'a self) -> AppResult<Box<dyn PreparedCommit<'a> + 'a>> {
+            panic!("simulated panic in CommitPreparer::prepare before SQLite commit");
+        }
+    }
+
+    let dir = TempDirGuard::new("m1_prep_panic_before");
+    let db = Arc::new(
+        DatabaseManager::open_with_timezone_detector(dir.db_path(), || Some("UTC".into()))
+            .expect("open db"),
+    );
+    let uow = Arc::new(SqliteUnitOfWork::new(Arc::clone(&db)));
+    let clock = Arc::new(SystemClock::new(ClockConfig {
+        timezone: UTC,
+        day_start_time: NaiveTime::from_hms_opt(4, 0, 0).unwrap(),
+    }));
+    let service = SettingsService::new(uow.clone(), clock.clone(), clock.clone());
+
+    let hook_ran = Arc::new(AtomicBool::new(false));
+    let hook_flag = Arc::clone(&hook_ran);
+
+    let res: AppResult<()> = uow.write(|repos| {
+        let mut s = repos.settings().get()?;
+        s.theme = Theme::Dark;
+        repos.settings().update(&s)?;
+        repos.prepare_commit(Box::new(PanickingBeforeCommitPreparer));
+        repos.on_commit(Box::new(move || {
+            hook_flag.store(true, Ordering::SeqCst);
+        }));
+        Ok(())
+    });
+
+    assert!(matches!(res, Err(AppError::TransactionPanicked)));
+    assert!(!hook_ran.load(Ordering::SeqCst));
+    assert_eq!(uow.publication_failure_count(), 0);
+
+    // Database rolled back cleanly
+    let db_state = service.get_settings().unwrap();
+    assert_eq!(db_state.theme, Theme::System);
+    assert_eq!(db_state.version, 1);
+
+    // Writer remains usable for subsequent writes and backups
+    let saved = service
+        .update_settings(UpdateSettingsInput {
+            theme: Some(Theme::Dark),
+            ..Default::default()
+        })
+        .expect("writer usable after pre-commit preparer panic");
+    assert_eq!(saved.version, 2);
+
+    db.create_online_backup(&dir.path.join("backup_after_prep_panic.sqlite"))
+        .expect("backup works after pre-commit preparer panic");
+}
+
+#[test]
+fn preparer_panic_after_commit_preserves_committed_outcome_and_reports_publication_failure() {
+    struct PanickingPublishGuard;
+    impl<'a> PreparedCommit<'a> for PanickingPublishGuard {
+        fn publish(self: Box<Self>) {
+            panic!("simulated panic in PreparedCommit::publish after SQLite commit");
+        }
+    }
+
+    struct PanickingAfterCommitPreparer;
+    impl CommitPreparer for PanickingAfterCommitPreparer {
+        fn prepare<'a>(&'a self) -> AppResult<Box<dyn PreparedCommit<'a> + 'a>> {
+            Ok(Box::new(PanickingPublishGuard))
+        }
+    }
+
+    let dir = TempDirGuard::new("m1_prep_panic_after");
+    let db = Arc::new(
+        DatabaseManager::open_with_timezone_detector(dir.db_path(), || Some("UTC".into()))
+            .expect("open db"),
+    );
+    let uow = Arc::new(SqliteUnitOfWork::with_warning_reporter(
+        Arc::clone(&db),
+        Arc::new(|_| panic!("simulated broken stderr warning reporter")),
+    ));
+    let clock = Arc::new(SystemClock::new(ClockConfig {
+        timezone: UTC,
+        day_start_time: NaiveTime::from_hms_opt(4, 0, 0).unwrap(),
+    }));
+    let service = SettingsService::new(uow.clone(), clock.clone(), clock.clone());
+
+    let unrelated_hook_ran = Arc::new(AtomicUsize::new(0));
+    let c1 = Arc::clone(&unrelated_hook_ran);
+    let c2 = Arc::clone(&unrelated_hook_ran);
+
+    let outcome: CommitOutcome<morrow_lib::domain::settings::AppSettings> = uow
+        .write_with_outcome(|repos| {
+            use morrow_lib::domain::clock::ClockConfigSink;
+
+            let mut s = repos.settings().get()?;
+            s.theme = Theme::Dark;
+            s.timezone = "Asia/Tokyo".into();
+            s.day_start_time = "05:30".into();
+            let saved = repos.settings().update(&s)?;
+
+            repos.prepare_commit(Box::new(PanickingAfterCommitPreparer));
+            repos.prepare_commit(clock.prepare_publish(ClockConfig {
+                timezone: Asia::Tokyo,
+                day_start_time: NaiveTime::from_hms_opt(5, 30, 0).unwrap(),
+            }));
+            repos.on_commit(Box::new(move || {
+                c1.fetch_add(1, Ordering::SeqCst);
+            }));
+            repos.on_commit(Box::new(|| {
+                panic!("simulated post-commit hook panic");
+            }));
+            repos.on_commit(Box::new(move || {
+                c2.fetch_add(1, Ordering::SeqCst);
+            }));
+
+            Ok(saved)
+        })
+        .expect("committed outcome must NOT report rollback when publish/hook/warning panic");
+
+    assert_eq!(outcome.value.theme, Theme::Dark);
+    assert_eq!(outcome.value.version, 2);
+    assert_eq!(outcome.publication_failures, 1);
+    assert_eq!(outcome.hook_failures, 1);
+    assert_eq!(uow.publication_failure_count(), 1);
+    assert_eq!(uow.post_commit_failure_count(), 1);
+    assert_eq!(unrelated_hook_ran.load(Ordering::SeqCst), 2);
+
+    // Other preparer (SystemClock) still published atomically without poisoning its lock
+    assert_eq!(
+        clock.try_config().expect("clock lock not poisoned"),
+        ClockConfig {
+            timezone: Asia::Tokyo,
+            day_start_time: NaiveTime::from_hms_opt(5, 30, 0).unwrap(),
+        }
+    );
+
+    // Database change remained durable
+    let persisted = service.get_settings().unwrap();
+    assert_eq!(persisted.theme, Theme::Dark);
+    assert_eq!(persisted.version, 2);
+
+    // Writer remains usable even though the warning reporter itself panicked
+    let next = service
+        .update_settings(UpdateSettingsInput {
+            theme: Some(Theme::Light),
+            ..Default::default()
+        })
+        .expect("writer usable after publish and warning panics");
+    assert_eq!(next.version, 3);
+
+    db.create_online_backup(&dir.path.join("backup_after_publish_panic.sqlite"))
+        .expect("backup succeeds after publish and warning panics");
 }
 
 #[test]
@@ -764,13 +957,18 @@ fn clock_config_snapshot_and_db_commit_never_expose_mixed_state_under_concurrenc
 
     for _ in 0..reader_count {
         let clk = Arc::clone(&clock);
+        let svc = Arc::clone(&service);
         let bar = Arc::clone(&barrier);
         let done = Arc::clone(&writers_done);
         let pairs = valid_pairs.clone();
         handles.push(std::thread::spawn(move || {
             bar.wait();
+            let mut exact_window_checks = 0usize;
             while !done.load(Ordering::Acquire) {
+                let db_before = svc.get_settings().expect("read settings before clock");
                 let snap = clk.try_config().expect("clock lock not poisoned");
+                let db_after = svc.get_settings().expect("read settings after clock");
+
                 let is_valid_pair = pairs.iter().any(|(tz, _, ds)| {
                     snap.timezone == *tz && snap.day_start_time == validate_hh_mm(ds).unwrap()
                 });
@@ -779,8 +977,21 @@ fn clock_config_snapshot_and_db_commit_never_expose_mixed_state_under_concurrenc
                     "Observed mixed/torn ClockConfig snapshot: {:?}",
                     snap
                 );
+
+                // If no commit interleaved between db_before and db_after, clock MUST match db_before
+                // (never an older configuration than the already-committed db_before version).
+                if db_before.version == db_after.version {
+                    assert_eq!(snap.timezone.name(), db_before.timezone);
+                    assert_eq!(
+                        snap.day_start_time,
+                        validate_hh_mm(&db_before.day_start_time).unwrap()
+                    );
+                    exact_window_checks += 1;
+                }
+
                 let _ = clk.try_logical_today().expect("logical_today succeeds");
             }
+            assert!(exact_window_checks > 0);
         }));
     }
 
@@ -799,5 +1010,91 @@ fn clock_config_snapshot_and_db_commit_never_expose_mixed_state_under_concurrenc
     assert_eq!(
         final_snap.day_start_time,
         validate_hh_mm(&final_db.day_start_time).unwrap()
+    );
+}
+
+#[test]
+fn committed_settings_version_is_never_paired_with_older_clock_config() {
+    let dir = TempDirGuard::new("m1_monotonic_clock_vis");
+    let db = Arc::new(
+        DatabaseManager::open_with_timezone_detector(dir.db_path(), || Some("UTC".into()))
+            .expect("open db"),
+    );
+    let uow = Arc::new(SqliteUnitOfWork::new(Arc::clone(&db)));
+    let clock = Arc::new(SystemClock::new(ClockConfig {
+        timezone: UTC,
+        day_start_time: NaiveTime::from_hms_opt(0, 0, 0).unwrap(),
+    }));
+    let service = Arc::new(SettingsService::new(uow, clock.clone(), clock.clone()));
+
+    // Initialize version 1 with day_start_time = 00:00
+    service
+        .update_settings(UpdateSettingsInput {
+            day_start_time: Some("00:00".into()),
+            ..Default::default()
+        })
+        .unwrap();
+
+    let total_updates = 60usize;
+    let reader_count = 4usize;
+    let barrier = Arc::new(Barrier::new(1 + reader_count));
+    let done = Arc::new(AtomicBool::new(false));
+    let mut handles = Vec::new();
+
+    // Monotonic writer: step i writes (00:01 .. 01:00) so version monotonically determines day_start
+    {
+        let svc = Arc::clone(&service);
+        let bar = Arc::clone(&barrier);
+        let done_flag = Arc::clone(&done);
+        handles.push(std::thread::spawn(move || {
+            bar.wait();
+            for step in 1..=total_updates {
+                let hh = step / 60;
+                let mm = step % 60;
+                let time_str = format!("{hh:02}:{mm:02}");
+                svc.update_settings(UpdateSettingsInput {
+                    day_start_time: Some(time_str),
+                    ..Default::default()
+                })
+                .expect("monotonic settings update succeeds");
+            }
+            done_flag.store(true, Ordering::Release);
+        }));
+    }
+
+    for _ in 0..reader_count {
+        let svc = Arc::clone(&service);
+        let clk = Arc::clone(&clock);
+        let bar = Arc::clone(&barrier);
+        let done_flag = Arc::clone(&done);
+        handles.push(std::thread::spawn(move || {
+            bar.wait();
+            let mut samples = 0usize;
+            while !done_flag.load(Ordering::Acquire) {
+                let db_row = svc.get_settings().expect("read settings");
+                let clk_cfg = clk.try_config().expect("read clock");
+                let db_day_start = validate_hh_mm(&db_row.day_start_time).unwrap();
+                assert!(
+                    clk_cfg.day_start_time >= db_day_start,
+                    "Observed committed DB version {} ({}) paired with older clock config ({})",
+                    db_row.version,
+                    db_row.day_start_time,
+                    clk_cfg.day_start_time
+                );
+                samples += 1;
+            }
+            assert!(samples > 0);
+        }));
+    }
+
+    for handle in handles {
+        handle.join().expect("thread completes cleanly");
+    }
+
+    let final_db = service.get_settings().unwrap();
+    assert_eq!(final_db.day_start_time, "01:00");
+    assert_eq!(
+        clock.try_config().unwrap().day_start_time,
+        NaiveTime::from_hms_opt(1, 0, 0).unwrap()
     );
 }
