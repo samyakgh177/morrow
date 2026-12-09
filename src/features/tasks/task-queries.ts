@@ -46,7 +46,10 @@ export function useSetTaskStatusMutation() {
     mutationFn: ({ id, status }: { id: string; status: TaskStatus }) =>
       commands.setTaskStatus(id, status),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: [...queryKeys.tasks] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: [...queryKeys.tasks] }),
+        queryClient.invalidateQueries({ queryKey: [...queryKeys.timer] }),
+      ]);
     },
   });
 }
@@ -76,7 +79,10 @@ export function useDeleteTaskMutation() {
   return useMutation({
     mutationFn: (id: string) => commands.deleteTask(id),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: [...queryKeys.tasks] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: [...queryKeys.tasks] }),
+        queryClient.invalidateQueries({ queryKey: [...queryKeys.timer] }),
+      ]);
     },
   });
 }

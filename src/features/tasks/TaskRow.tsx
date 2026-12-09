@@ -3,14 +3,25 @@ import {
   Calendar,
   Check,
   Clock,
+  History,
   Pencil,
   Play,
   RotateCcw,
+  Square,
+  Timer,
   Trash2,
   X,
 } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
 import type { Priority, RolloverPolicy, TaskExecution } from "../../lib/bindings";
-import { getErrorMessage } from "../../lib/errors";
+import { getErrorMessage, isErrorPayload } from "../../lib/errors";
+import { queryKeys } from "../../lib/query-keys";
+import { useUiStore } from "../../stores/ui-store";
+import {
+  useActiveTimerQuery,
+  useStartTimerMutation,
+  useStopActiveTimerMutation,
+} from "../timer/timer-queries";
 import {
   useDeleteTaskMutation,
   useRescheduleTaskMutation,
@@ -45,11 +56,20 @@ export function TaskRow({ task, logicalToday, showDateBadge = false }: TaskRowPr
   const updateMutation = useUpdateTaskMutation();
   const rescheduleMutation = useRescheduleTaskMutation();
   const deleteMutation = useDeleteTaskMutation();
+  const queryClient = useQueryClient();
+  const { data: activeTimer } = useActiveTimerQuery();
+  const startTimerMutation = useStartTimerMutation();
+  const stopTimerMutation = useStopActiveTimerMutation();
+  const openTimerSwitchModal = useUiStore((s) => s.openTimerSwitchModal);
+  const openTaskTimeLogs = useUiStore((s) => s.openTaskTimeLogs);
 
   const isManual = task.source === "manual";
   const isDone = task.status === "done";
   const isCancelled = task.status === "cancelled";
   const isInProgress = task.status === "in_progress";
+  const isTimerEligible =
+    task.deletedAt === null && (task.status === "todo" || task.status === "in_progress");
+  const isTimerActiveOnThisTask = activeTimer?.timeLog.taskExecutionId === task.id;
   const isCarriedOver =
     Boolean(task.originalDate) &&
     Boolean(task.scheduledDate) &&
@@ -59,7 +79,37 @@ export function TaskRow({ task, logicalToday, showDateBadge = false }: TaskRowPr
     statusMutation.isPending ||
     updateMutation.isPending ||
     rescheduleMutation.isPending ||
-    deleteMutation.isPending;
+    deleteMutation.isPending ||
+    startTimerMutation.isPending ||
+    stopTimerMutation.isPending;
+
+  const handleTimerAction = async () => {
+    if (!isTimerEligible) return;
+    setActionError(null);
+
+    if (isTimerActiveOnThisTask) {
+      try {
+        await stopTimerMutation.mutateAsync(null);
+      } catch (err) {
+        setActionError(getErrorMessage(err, "Failed to stop focus timer."));
+      }
+      return;
+    }
+
+    if (activeTimer && activeTimer.timeLog.taskExecutionId !== task.id) {
+      openTimerSwitchModal({ taskId: task.id, title: task.title });
+      return;
+    }
+
+    try {
+      await startTimerMutation.mutateAsync({ taskExecutionId: task.id, note: null });
+    } catch (err) {
+      if (isErrorPayload(err) && err.code === "TIMER_ALREADY_RUNNING") {
+        await queryClient.invalidateQueries({ queryKey: [...queryKeys.activeTimer] });
+      }
+      setActionError(getErrorMessage(err, "Failed to start focus timer."));
+    }
+  };
 
   const handleToggleDone = async () => {
     if (!isManual) return;
@@ -242,53 +292,97 @@ export function TaskRow({ task, logicalToday, showDateBadge = false }: TaskRowPr
           </div>
         </div>
 
-        {isManual && (
-          <div className="flex shrink-0 items-center gap-1">
-            {!isDone && !isCancelled && (
+        <div className="flex shrink-0 items-center gap-1">
+          {isTimerEligible && (
+            <button
+              type="button"
+              disabled={isBusy}
+              onClick={handleTimerAction}
+              aria-label={
+                isTimerActiveOnThisTask
+                  ? `Stop focus timer for "${task.title}"`
+                  : `Start focus timer for "${task.title}"`
+              }
+              title={
+                isTimerActiveOnThisTask
+                  ? "Stop focus timer"
+                  : activeTimer
+                    ? "Switch focus timer to this task"
+                    : "Start focus timer"
+              }
+              className={`rounded-md p-1.5 disabled:opacity-50 ${
+                isTimerActiveOnThisTask
+                  ? "bg-emerald-500/15 text-emerald-700 hover:bg-emerald-500/25 dark:text-emerald-300"
+                  : "text-[var(--text-secondary)] hover:bg-[var(--bg-muted)] hover:text-[var(--text-primary)]"
+              }`}
+            >
+              {isTimerActiveOnThisTask ? (
+                <Square className="h-3.5 w-3.5 fill-current" />
+              ) : (
+                <Timer className="h-3.5 w-3.5" />
+              )}
+            </button>
+          )}
+
+          <button
+            type="button"
+            disabled={isBusy}
+            onClick={() => openTaskTimeLogs(task.id)}
+            aria-label={`Time logs for "${task.title}"`}
+            title="Time logs"
+            className="rounded-md p-1.5 text-[var(--text-secondary)] hover:bg-[var(--bg-muted)] hover:text-[var(--text-primary)] disabled:opacity-50"
+          >
+            <History className="h-3.5 w-3.5" />
+          </button>
+
+          {isManual && (
+            <>
+              {!isDone && !isCancelled && (
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  onClick={handleToggleInProgress}
+                  aria-label={isInProgress ? `Pause "${task.title}"` : `Start "${task.title}"`}
+                  title={isInProgress ? "Move back to To Do" : "Mark In Progress"}
+                  className="rounded-md p-1.5 text-[var(--text-secondary)] hover:bg-[var(--bg-muted)] hover:text-[var(--text-primary)] disabled:opacity-50"
+                >
+                  <Play className={`h-3.5 w-3.5 ${isInProgress ? "fill-current text-[var(--accent)]" : ""}`} />
+                </button>
+              )}
+
+              {task.scheduledDate === null && logicalToday && !isDone && !isCancelled && (
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  onClick={handleScheduleToday}
+                  className="rounded-md border border-[var(--border-subtle)] px-2 py-1 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-muted)] hover:text-[var(--text-primary)] disabled:opacity-50"
+                >
+                  Schedule Today
+                </button>
+              )}
+
               <button
                 type="button"
                 disabled={isBusy}
-                onClick={handleToggleInProgress}
-                aria-label={isInProgress ? `Pause "${task.title}"` : `Start "${task.title}"`}
-                title={isInProgress ? "Move back to To Do" : "Mark In Progress"}
+                onClick={startEditing}
+                aria-label={`Edit "${task.title}"`}
                 className="rounded-md p-1.5 text-[var(--text-secondary)] hover:bg-[var(--bg-muted)] hover:text-[var(--text-primary)] disabled:opacity-50"
               >
-                <Play className={`h-3.5 w-3.5 ${isInProgress ? "fill-current text-[var(--accent)]" : ""}`} />
+                <Pencil className="h-3.5 w-3.5" />
               </button>
-            )}
 
-            {task.scheduledDate === null && logicalToday && !isDone && !isCancelled && (
               <button
                 type="button"
                 disabled={isBusy}
-                onClick={handleScheduleToday}
-                className="rounded-md border border-[var(--border-subtle)] px-2 py-1 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-muted)] hover:text-[var(--text-primary)] disabled:opacity-50"
+                onClick={handleDelete}
+                aria-label={`Delete "${task.title}"`}
+                className="rounded-md p-1.5 text-[var(--text-secondary)] hover:bg-red-500/10 hover:text-red-600 dark:hover:text-red-400 disabled:opacity-50"
               >
-                Schedule Today
+                <Trash2 className="h-3.5 w-3.5" />
               </button>
-            )}
-
-            <button
-              type="button"
-              disabled={isBusy}
-              onClick={startEditing}
-              aria-label={`Edit "${task.title}"`}
-              className="rounded-md p-1.5 text-[var(--text-secondary)] hover:bg-[var(--bg-muted)] hover:text-[var(--text-primary)] disabled:opacity-50"
-            >
-              <Pencil className="h-3.5 w-3.5" />
-            </button>
-
-            <button
-              type="button"
-              disabled={isBusy}
-              onClick={handleDelete}
-              aria-label={`Delete "${task.title}"`}
-              className="rounded-md p-1.5 text-[var(--text-secondary)] hover:bg-red-500/10 hover:text-red-600 dark:hover:text-red-400 disabled:opacity-50"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-            </button>
-          </div>
-        )}
+            </>
+          )}
+        </div>
       </div>
 
       {actionError && (

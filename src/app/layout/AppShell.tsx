@@ -1,6 +1,9 @@
 import { PanelLeftClose, PanelLeftOpen, Plus } from "lucide-react";
 import type { ReactNode } from "react";
 import { QuickCaptureModal } from "../../features/inbox/QuickCaptureModal";
+import { GlobalTimerBar } from "../../features/timer/GlobalTimerBar";
+import { SwitchTimerModal } from "../../features/timer/SwitchTimerModal";
+import { TaskTimeLogsDrawer } from "../../features/timer/TaskTimeLogsDrawer";
 import { NAV_ITEMS, NAV_SECTIONS } from "../navigation/nav-items";
 import { useUiStore } from "../../stores/ui-store";
 
@@ -96,8 +99,13 @@ export function AppShell({ children }: { children: ReactNode }) {
         </nav>
       </aside>
 
-      <main className="flex-1 overflow-y-auto p-8">{children}</main>
+      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+        <GlobalTimerBar />
+        <main className="flex-1 overflow-y-auto p-8">{children}</main>
+      </div>
       <QuickCaptureModal />
+      <SwitchTimerModal />
+      <TaskTimeLogsDrawer />
     </div>
   );
 }

@@ -37,6 +37,9 @@ function getFocusableElements(container: HTMLElement): HTMLElement[] {
 
 export function QuickCaptureModal() {
   const isOpen = useUiStore((s) => s.quickCaptureOpen);
+  const hasBlockingModalOpen = useUiStore(
+    (s) => s.pendingTimerSwitchTarget !== null || s.timeLogsTaskId !== null,
+  );
   const closeQuickCapture = useUiStore((s) => s.closeQuickCapture);
   const openQuickCapture = useUiStore((s) => s.openQuickCapture);
   const captureMutation = useCaptureInboxMutation();
@@ -115,6 +118,9 @@ export function QuickCaptureModal() {
           target.isContentEditable);
 
       if (!isTextInput && (e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === "k") {
+        if (!isOpen && hasBlockingModalOpen) {
+          return;
+        }
         e.preventDefault();
         if (isOpen) {
           closeQuickCapture();
@@ -126,7 +132,7 @@ export function QuickCaptureModal() {
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [isOpen, openQuickCapture, closeQuickCapture]);
+  }, [isOpen, hasBlockingModalOpen, openQuickCapture, closeQuickCapture]);
 
   useEffect(() => {
     if (!isOpen) return undefined;

@@ -5,6 +5,9 @@ export const queryKeys = {
   logicalToday: ["logicalToday"] as const,
   tasks: ["tasks"] as const,
   pendingRollover: ["tasks", "pendingRollover"] as const,
+  timer: ["timer"] as const,
+  activeTimer: ["timer", "active"] as const,
+  taskTimeSummary: (taskId: string) => ["timer", "task", taskId] as const,
   inbox: ["inbox"] as const,
   inboxActivity: (id: string) => ["inbox", "activity", id] as const,
   notes: ["notes"] as const,
@@ -21,6 +24,8 @@ export function queryRootsForDomain(domain: DataDomain): readonly (readonly stri
       return [queryKeys.inbox];
     case "notes":
       return [queryKeys.notes];
+    case "timer":
+      return [queryKeys.timer];
     default:
       return [[domain]];
   }
