@@ -7,15 +7,51 @@ yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
 
-node_modules
-dist
-dist-ssr
+# Dependencies & JS/TS Build Artifacts
+node_modules/
+dist/
+dist-ssr/
+coverage/
+.vitest/
+*.tsbuildinfo
 *.local
 
-# Editor directories and files
+# Rust & Tauri Build Artifacts
+target/
+src-tauri/target/
+src-tauri/gen/schemas/
+*.dmg
+*.app/
+
+# Keep Lockfiles Tracked
+!Cargo.lock
+!pnpm-lock.yaml
+
+# Local SQLite Databases & WAL/SHM/Backup Files
+*.sqlite
+*.sqlite3
+*.sqlite-*
+*.db
+*.db-*
+*-wal
+*-shm
+*-journal
+*.bak
+
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.cer
+*.mobileprovision
+
+# Editor & OS Files
 .vscode/*
 !.vscode/extensions.json
-.idea
+.idea/
 .DS_Store
 *.suo
 *.ntvs*

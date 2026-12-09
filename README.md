@@ -2,8 +2,8 @@
 
 A local-first, offline-first personal productivity desktop application for macOS, built with **Tauri 2**, **React**, **TypeScript**, **Rust**, and **SQLite**.
 
-> **Project Status:** Foundation & Specification Phase.  
-> Only the starter Tauri 2 + React + TypeScript application and project planning documentation exist today. No product features, extra dependencies, or database migrations have been implemented yet.
+> **Project Status:** Milestone 1 (Foundation & Database Setup) Complete — Awaiting Milestone 2 Approval.  
+> The core Rust architecture, 26-table WAL-mode SQLite schema, migrations, typed `tauri-specta` IPC bindings, and calm React shell with Settings roundtrip are implemented. No product modules (Tasks, Habits, Calendar, Plans) have been implemented yet.
 
 ---
 
@@ -59,9 +59,7 @@ morrow/
 
 ---
 
-## Current Baseline Commands
-
-The repository currently contains the untouched Tauri 2 starter app. Once dependencies are installed (`pnpm install`), standard starter commands are:
+## Baseline Commands
 
 ```bash
 # Run frontend dev server
@@ -70,8 +68,12 @@ pnpm dev
 # Type-check and build frontend
 pnpm build
 
+# Run frontend Vitest unit & interaction tests
+pnpm test
+
+# Run Rust unit & SQLite integrity tests
+cd src-tauri && cargo test
+
 # Run Tauri desktop app in development
 pnpm tauri dev
 ```
-
-*(Note: Rust tests and backend crates have not yet been expanded beyond the starter template.)*

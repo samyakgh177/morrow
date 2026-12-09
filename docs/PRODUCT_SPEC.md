@@ -1,6 +1,6 @@
 # Product Specification — Morrow
 
-**Status:** Draft Specification (Implementation has not started)  
+**Status:** Pre-Implementation Specification (Gate 0 review ready; no code or migrations started)  
 **Target Platform:** macOS desktop first  
 **Data Strategy:** Local-first, offline-first, single-device initially  
 
@@ -8,7 +8,7 @@
 
 ## 1. Product Vision & Principles
 
-**Morrow** is a calm, fast, dependable personal productivity desktop application for macOS. It unifies daily execution, recurring responsibilities, habits, calendars, quick capture, projects, long-term goals, structured learning plans, time tracking, and daily reflection in one offline-first workspace.
+**Morrow** is a calm, fast, dependable personal productivity desktop application for macOS. It is a greenfield application unifying daily execution, recurring responsibilities, habits, calendars, quick capture, Markdown notes, projects, long-term goals, structured learning plans, time tracking, and daily reflection in one offline-first workspace.
 
 ### Core Product Principles
 
@@ -16,7 +16,7 @@
 2. **Clarity over gamification:** Practical daily execution takes priority over badges, XP, or noisy rewards.
 3. **Local-first & offline-capable:** Every workflow functions with zero internet connectivity.
 4. **One source of truth:** Completing or rescheduling a task in Today, Calendar, Project, or Plan views reflects the exact same state everywhere.
-5. **Distinct domain concepts:** One-time tasks, recurring tasks, habits, calendar events, goals, projects, areas, and learning plans remain distinct entities rather than being flattened into one overloaded table or row style.
+5. **Distinct domain concepts:** One-time tasks, recurring tasks, habits, calendar events, notes, goals, projects, areas, and learning plans remain distinct entities rather than being flattened into one overloaded model.
 6. **Explicit rollover:** Unfinished tasks follow explicit, predictable rollover policies—never silent surprises.
 7. **Independent plan progression:** Learning plans advance only when the user closes/advances sessions, never automatically because calendar days pass.
 8. **History preservation:** Editing a plan, recurrence rule, or habit must never rewrite historical execution snapshots or past logs.
@@ -28,16 +28,20 @@
 
 ### 2.1 Initial Release Scope (Confirmed)
 
-- **Today Dashboard:** Daily command center combining scheduled timeline, unscheduled tasks, carried-forward items, recurring tasks due today, habits, calendar events, active focus timer, and daily review.
+- **Today Dashboard:** Daily command center combining scheduled timeline, unscheduled tasks, carried-forward items, recurring tasks due today, active-session plan tasks, habits, calendar events, active focus timer, and daily review entry. Supports `timeline` and `grouped_by_plan` layouts.
+- **Upcoming:** Forward-looking chronological view of scheduled manual tasks, generated upcoming recurring occurrences (within the rolling horizon), and upcoming calendar events beyond Today.
 - **Tasks:** One-time manual tasks with statuses (`todo`, `in_progress`, `done`, `cancelled`), priorities (`low`, `medium`, `high`, `urgent`), scheduling, estimates, notes, and configurable rollover policies (`carry_forward`, `ask`, `never`).
-- **Recurring Tasks:** First-class series definitions and rules (`daily`, `weekly`, `monthly`, `yearly`, `interval`) generating independent, non-duplicating occurrences with configurable missed-occurrence policies (`keep_as_missed`, `skip`, `ask`).
-- **Calendar:** Day, Week, and Month views displaying scheduled tasks, recurring occurrences, plan tasks, standalone calendar events, and habit indicators.
-- **Habits:** Behaviour tracking (`boolean`, `numeric`, `duration`) across daily, selected-weekday, weekly/monthly target, and custom-interval frequencies, with rest days and frequency-aware streaks.
+- **Recurring Tasks:** First-class series definitions and rules (`daily`, `weekly`, `monthly`, `yearly`, `interval`) generating independent, non-duplicating occurrences (`(recurring_task_id, original_date)` across active and soft-deleted rows) with configurable missed-occurrence policies (`keep_as_missed`, `skip`, `ask`) evaluated at the `04:00` (configurable) logical-day boundary.
+- **Calendar:** Day, Week, and Month views displaying scheduled tasks, recurring occurrences, plan tasks, standalone calendar events (including inclusive local-date all-day events), and habit indicators.
+- **Habits:** Behaviour tracking (`boolean`, `numeric`, `duration`) across daily, selected-weekday, weekly/monthly target, and custom-interval frequencies, with minimum completion thresholds, rest days, frequency-aware streaks, multiple daily entries for `numeric`/`duration`, and optional links to an `area`, `goal`, or `project`.
 - **Quick Capture & Inbox:** Frictionless capture (`task`, `idea`, `note`, `reminder`) with later triage and traceable conversion into tasks, projects, goals, notes, or calendar events.
-- **Areas, Goals, Milestones & Projects:** Hierarchical and cross-linked long-term organization without forcing every task to belong to a hierarchy.
-- **Structured Learning Plans:** Multi-day, multi-phase plans with tasks and multiple resources per task, independent enrollments/sessions, and CSV/JSON import/export.
+- **Notes:** Dedicated **Notes** view plus contextual access from Inbox, Areas, Projects, and Goals, storing Markdown content (`body`) with pinning, archival, and soft deletion.
+- **Areas, Goals, Milestones & Projects:** Hierarchical and cross-linked long-term organization without forcing every task to belong to a hierarchy. Goals support `milestones`, `project_based`, `numeric`, and `manual` progress tracking.
+- **Structured Learning Plans:** Multi-day, multi-phase (`phase_title` and `phase_order` on `plan_days`) plans designed cleanly from scratch with tasks and multiple resources per task, independent enrollments/sessions, and CSV/JSON import/export.
 - **Focus Timer & Time Tracking:** Single global active timer across the app, restart recovery, and non-overlapping manual time entries.
-- **History & Daily Review:** Chronological record of completed/unfinished tasks, missed/skipped recurrences, habit logs, time tracked, and daily reflection prompts.
+- **History & Journal:**
+  - **History:** Full cross-entity chronological operational audit view of past days (completed/unfinished tasks, carried-forward items, missed/skipped recurrences, habit logs, calendar events, time tracked, and daily reviews).
+  - **Journal:** Focused daily reflection view centered on `daily_reviews` (*What went well?*, *What should change?*, reflection notes) and linked Markdown notes per logical day.
 - **Settings & Data Safety:** Logical-day boundary configuration (default `04:00` local time), themes, online SQLite backup/restore, and portable JSON export/import.
 
 ### 2.2 Explicitly Out of Scope Initially (Confirmed)
@@ -49,22 +53,22 @@
 - External calendar sync (Google/Apple Calendar)
 - Shared projects or multi-user collaboration
 - Push notifications
-- Advanced analytics dashboards
+- Advanced analytics dashboards (deferred past MVP)
 - Automatic financial tracking
 
 ---
 
 ## 3. Product Modules & Behavioural Requirements
 
-### 3.1 Logical Day & Time Semantics (Confirmed)
+### 3.1 Logical Day & Time Semantics
 
 - **Default logical-day boundary:** `04:00` local time (user-configurable in Settings).
 - **Logical Today:** `local date of (current local time - configured day start)`. For example, at `01:30` on Tuesday with a `04:00` boundary, logical Today is still Monday.
-- **Calendar date integrity:** Calendar dates are treated as local `YYYY-MM-DD` dates, never converted to UTC instants, and date math uses calendar-day arithmetic to handle Daylight Saving Time transitions cleanly.
+- **Calendar date integrity:** Calendar dates (including all-day calendar events) are stored and computed as local `YYYY-MM-DD` dates, never converted to UTC instants, and date arithmetic uses calendar-day operations to handle Daylight Saving Time transitions cleanly.
 
-### 3.2 Today Dashboard (Confirmed)
+### 3.2 Today Dashboard & Upcoming
 
-The primary screen surfaces:
+The **Today** landing screen surfaces:
 1. Current logical date and daily progress summary.
 2. Carried-forward tasks (or pending `ask` rollover prompts).
 3. Scheduled task timeline.
@@ -75,92 +79,96 @@ The primary screen surfaces:
 8. Active global focus timer.
 9. Daily review entry point.
 
-**Visual distinction rule:** Normal tasks, recurring task occurrences, plan tasks, habit indicators, and calendar events must remain visually distinct and must not be flattened into identical rows.
+- **Layout modes (`today_layout`):**
+  - `timeline`: Orders timed items chronologically alongside unscheduled Today items, habits, and events.
+  - `grouped_by_plan`: Groups Today's active plan-sourced tasks under their respective Plan / Day Session header while rendering manual tasks, recurring tasks due today, habits, and calendar events in their own distinct sections.
+- **Visual distinction rule:** Normal tasks, recurring task occurrences, plan tasks, habit indicators, and calendar events must remain visually distinct and must not be flattened into identical rows.
+- **Upcoming view:** Displays future-scheduled manual tasks, generated upcoming recurring occurrences across the rolling horizon (e.g., 30 days), and future calendar events beyond logical Today.
 
-### 3.3 Tasks & Rollover (Confirmed)
+### 3.3 Tasks & Rollover
 
-- **Statuses:** `todo`, `in_progress`, `done`, `cancelled`. Completed tasks can be reopened. Completing or cancelling a task stops any running timer on it.
+- **Statuses:** `todo`, `in_progress`, `done`, `cancelled` (plus `missed` and `skipped` exclusively for recurring occurrences). Completed tasks can be reopened. Completing or cancelling a task stops any running timer on it.
 - **Priorities:** `low`, `medium`, `high`, `urgent`.
 - **Sources:** Exactly one of `manual`, `plan`, or `recurring` per task occurrence.
 - **Rollover policies:** `carry_forward` (default for ordinary manual tasks), `ask`, `never`.
-  - `carry_forward`: moves eligible unfinished occurrences to logical Today while preserving `original_date` and recording a `carried_over` audit event.
+  - `carry_forward`: moves eligible unfinished manual occurrences to logical Today while preserving `original_date` and recording a `carried_over` audit event.
   - `ask`: leaves the occurrence on its original date until the user confirms carrying it forward or dismissing it (`carry_dismissed`).
   - `never`: retains the occurrence on its original date.
   - Manual date changes record a `rescheduled` event, not `carried_over`.
   - Future-scheduled tasks never roll backward.
 - **Critical rollover exception:** Recurring task occurrences and habit logs are **never** eligible for normal task rollover.
 
-### 3.4 Recurring Tasks (Confirmed)
+### 3.4 Recurring Tasks
 
 - **Structure:** Separate reusable `recurring_task` definition, `recurrence_rule`, and generated `task_execution` occurrences.
 - **Frequencies:** `daily`, `weekly`, `monthly`, `yearly`, `interval` (supporting weekdays, selected weekdays, every N days/weeks/months, specific day of month, last day of month, end date, and max occurrence count).
 - **Series lifecycle:** `active`, `paused`, `ended`. Paused and ended series generate no new occurrences; existing occurrences remain intact.
-- **Idempotent generation:** Rolling horizon (initially 30 days) runs on launch, logical-day change, rule creation/edit, and Calendar/Upcoming inspection. Duplicate occurrences for the same series and date are forbidden.
-- **Missed occurrences:** Governed by `missed_policy` (`keep_as_missed` default, `skip`, `ask`). None of these moves the missed occurrence to the next day.
+- **Idempotent generation:** Rolling horizon (initially 30 days) runs on launch, logical-day change, rule creation/edit, and Calendar/Upcoming inspection. Uniqueness is enforced on `(recurring_task_id, original_date)` across **all** rows (including soft-deleted rows) so deleting an occurrence never causes duplicate regeneration; restoring a soft-deleted occurrence recovers the existing row.
+- **Missed occurrences:** Governed by `missed_policy` (`keep_as_missed` default, `skip`, `ask`), evaluated when the `04:00` (configured day-start) logical-day boundary passes. None of these policies moves the missed occurrence to the next day.
+- **Missed occurrence recovery:** An occurrence marked `missed` can later be completed (`done`) or explicitly marked `skipped`, with every transition recorded immutably in `task_events`.
 - **Editing rules:** Supports scoping edits (*this occurrence only*, *this and future occurrences*, *entire series future only*) while never rewriting completed or historical occurrences.
 - **Time tracking:** Each occurrence tracks its own time logs independently.
 
-### 3.5 Habits (Confirmed)
+### 3.5 Habits
 
 - **Tracking types:** `boolean` (done/not done), `numeric` (e.g., 2.5 L water), `duration` (e.g., 15 min meditation).
-- **Frequencies:** Daily, selected weekdays, X times per week, X times per month, custom interval, with optional target value, unit, minimum threshold, reminder time, and rest days.
-- **Multiple logs per day:** Allowed when the tracking type supports incremental logging; daily completion is derived from the aggregated logs.
+- **Frequencies:** Daily, selected weekdays, X times per week, X times per month, custom interval, with optional target count/value, unit, minimum completion threshold (`min_threshold`), reminder time, and rest days (`rest_days_json`).
+- **Associations:** Optional links to an `area`, `goal`, or `project`.
+- **Daily log rules:** Multiple `'completed'` logs on the same `log_date` are allowed for `numeric` and `duration` habits (aggregated into a daily summary against the target/threshold). `boolean` habits permit at most one active log per `(habit_id, log_date)`. Explicit `rest` and `skipped` markers are persisted and visible in history (at most one `rest`/`skipped` marker per `(habit_id, log_date)`).
 - **Streak accuracy:** Streaks evaluate against the habit's actual frequency requirements and rest days (e.g., 3x/week evaluates successful weeks, not consecutive calendar days).
-- **No rollover:** Missed habit days never roll over; explicit rest/skip markers remain visible in history.
+- **No rollover:** Missed habit days never roll over.
 
-### 3.6 Calendar & Calendar Events (Confirmed)
+### 3.6 Calendar & Calendar Events
 
 - **Views:** Day (detailed timeline), Week (7-day schedule), Month (high-level overview).
 - **Contents:** Scheduled manual tasks, plan task occurrences, recurring occurrences, standalone calendar events, and habit schedule indicators.
-- **Calendar events:** Standalone records (title, description, start/end timestamps, all-day flag, location, colour, optional area/project/goal links). They do not automatically create tasks, though a user can explicitly convert an event into a task.
+- **Calendar events:** Standalone records storing either timed UTC bounds (`[start_at, end_at)`) or **inclusive** all-day local calendar dates (`[start_date, end_date]`, where a single-day event has `start_date == end_date`), plus location, colour, optional reminder, and optional area/project/goal links. Events do not automatically create tasks, though a user can explicitly convert an event into a task.
 - **Task rescheduling:** Moving a task on the calendar updates its scheduled date/time on the existing occurrence rather than duplicating it.
 
-### 3.7 Quick Capture & Inbox (Confirmed)
+### 3.7 Quick Capture, Inbox & Markdown Notes
 
-- **Item types:** `task`, `idea`, `note`, `reminder`.
-- **States:** `inbox`, `processed`, `archived`.
-- **Behaviour:** Minimal-friction capture via in-app shortcut and command palette (title/body required; optional date/priority; no forced project/area/goal).
-- **Conversion:** Items can be converted into manual tasks, projects, goals, notes, or calendar events while retaining audit history of the original capture.
+- **Inbox item types:** `task`, `idea`, `note`, `reminder`.
+- **Inbox states:** `inbox`, `processed`, `archived`.
+- **Capture behaviour:** Minimal-friction capture via in-app shortcut and command palette (title/body required; optional date/priority; no forced project/area/goal). Global OS-wide shortcut is deferred past MVP.
+- **Conversion:** Items can be converted into manual tasks, projects, goals, notes, or calendar events while retaining audit history of the original capture (`converted_entity_type`, `converted_entity_id`).
+- **Notes (MVP):**
+  - Dedicated **Notes** navigation view (search/filter, pinned notes, active/archived) plus contextual access inside Inbox, Areas, Projects, and Goals.
+  - Supports **Markdown** content in `body` (rendered safely in React without raw unsanitized HTML injection), `is_pinned`, `status` (`active`, `archived`), optional `area`, `project`, `goal`, and `inbox_item` links, and soft deletion (`deleted_at`).
 
-### 3.8 Areas, Goals, Milestones & Projects (Confirmed)
+### 3.8 Areas, Goals, Milestones & Projects
 
 - **Areas of Life:** Ongoing life domains (e.g., Career, Health, Learning) with name, description, colour, icon, sort order, and `active`/`archived` status. Archiving preserves linked history.
-- **Goals:** Outcomes with status (`not_started`, `active`, `completed`, `paused`, `abandoned`), optional area, start/target dates, and derived progress.
+- **Goals:** Outcomes with status (`not_started`, `active`, `completed`, `paused`, `abandoned`), optional area, start/target dates, and derived progress via one of four explicit modes: `milestones`, `project_based`, `numeric`, or `manual`.
 - **Milestones:** Ordered checkpoints (`todo`, `in_progress`, `done`, `cancelled`) belonging to a goal.
-- **Projects:** Collections of related work (`planned`, `active`, `on_hold`, `completed`, `archived`) with priority, dates, optional area, and optional many-to-many links to goals. Projects can exist independently of goals.
+- **Projects:** Collections of related work (`planned`, `active`, `on_hold`, `completed`, `archived`) with priority, dates, optional area, and optional many-to-many links to goals (`goal_projects`). Projects can exist independently of goals.
 
-### 3.9 Structured Learning Plans (Confirmed)
+### 3.9 Structured Learning Plans
 
-- **Structure:** Plan metadata (`draft`, `ready`, `archived`), phases, ordered plan days, plan tasks, and multiple resources per task, plus optional area/goal/project links.
+- **Structure:** Plan metadata (`draft`, `ready`, `archived`), ordered `plan_days` with `phase_title` and `phase_order` grouping fields, `plan_tasks`, and multiple `plan_task_resources` per task, plus optional area/goal/project links. Designed as a clean greenfield implementation.
 - **Enrollments & Sessions:** Enrollment statuses (`active`, `paused`, `completed`, `abandoned`); session statuses (`active`, `closed`).
 - **Independent progression:** Multiple plans can be active concurrently. Advancing to the next plan day happens only when the current session is closed and the user explicitly advances—missed calendar days do not advance the plan.
-- **Snapshot isolation:** Generated plan task occurrences snapshot title, description, plan name, day number, phase, priority, planned times, and estimate. Plan edits (`update plan only` or `update plan and current open session`) never rewrite past execution snapshots.
+- **Open session task visibility:** Unfinished learning-plan tasks remain associated with their original plan day inside the active **Plan Session** panel and do **not** automatically appear in **Today** across subsequent days.
+- **Snapshot isolation:** Generated plan task occurrences snapshot title, description, plan name, day number, phase title, priority, planned times, and estimate. Plan edits (`update plan only` or `update plan and current open session`) never rewrite past execution snapshots.
 - **Import/Export:** CSV and JSON plan import with preview/validation, plus export.
 
-### 3.10 Focus Timer & Time Tracking (Confirmed)
+### 3.10 Focus Timer & Time Tracking
 
 - **Single active timer:** At most one running timer globally across all tasks. Starting a timer on a `todo` task transitions it to `in_progress`.
 - **Pause/Resume & Stop:** Pausing closes the active time log; resuming opens a new log. Completing or cancelling a task stops its running timer.
-- **Manual time entries:** Supported, validated so they never overlap any other non-deleted time log.
+- **Manual time entries:** Supported, using half-open `[start_at, end_at)` intervals validated inside serialized `BEGIN IMMEDIATE` transactions so they never overlap any other non-deleted time log or running timer.
 - **Derived totals:** Actual tracked duration equals the sum of closed logs plus elapsed time on any open log.
 
-### 3.11 History, Daily Review & Data Safety (Confirmed)
+### 3.11 History, Journal & Data Safety
 
-- **History view:** Shows completed tasks, unfinished tasks, carried-forward tasks, missed/skipped recurring occurrences, habit logs, calendar events, time tracked, and daily reviews.
-- **Daily reviews:** Prompted reflection (*What went well?*, *What should change?*, optional notes).
+- **History view:** Full operational archive by date showing completed tasks, unfinished tasks, carried-forward tasks, missed/skipped recurring occurrences, habit logs, calendar events, time tracked, and daily reviews.
+- **Journal view:** Focused reflection view centered on `daily_reviews` (*What went well?*, *What should change?*, reflection notes) and linked Markdown notes per logical date (`YYYY-MM-DD`).
 - **Backup & Restore:** Manual and automatic online SQLite backups (plus pre-migration, pre-import, pre-restore backups) with integrity verification, safe replacement, and portable JSON export/import.
 
 ---
 
-## 4. Decisions & Open Questions Requiring Approval
+## 4. Non-Blocking Downstream Items
 
-The following items come from reviewing the attached draft specification against the freshly generated `morrow` repository and require explicit product confirmation before implementation begins (tracked in [docs/DECISIONS.md](./DECISIONS.md)):
-
-1. **Product Name Alignment:** Confirm **Morrow** as the canonical product name (the attached reference specification used the working title **DAYFLOW**).
-2. **Goal Progress Modes:** The text mentions four progress modes (`milestones`, `project-based`, `numeric`, `manual`), whereas the draft SQL constraint only includes `('milestones', 'numeric', 'manual')`. Confirm whether `project_based` should be included in the initial MVP.
-3. **Plan Task Rollover vs. Session Closure:** Confirm exact rules for unfinished plan task occurrences across logical days when an active plan day session remains open (e.g., whether plan tasks follow `carry_forward`/`ask`/`never` within an open session until the user closes the session).
-4. **Habit-to-Project Linking:** Confirm whether habits can link only to `area` and `goal` (as drafted) or also optionally to a `project`.
-5. **Inbox-to-Note Conversion Target:** Quick Capture lists `Note` as a conversion target alongside Task, Project, Goal, and Calendar Event, and Projects can contain Notes, yet no `notes` entity/table is currently modeled. Confirm whether standalone `notes` are part of MVP or deferred.
-6. **Prior Prototype References:** The draft specification includes phrasing like *"preserve the existing plan model"* and *"spreadsheet-inspired plan editor and existing import wizard"*. Since this repository is a clean Tauri starter with no pre-existing plan implementation, confirm that all plan UI/backend modules will be designed fresh to match these specifications.
-7. **Global macOS Quick-Capture Shortcut & Menu Bar:** Confirm whether global OS-level shortcut / tray quick capture is strictly post-MVP (initial version uses in-app shortcut + command palette).
-8. **Recurring Task Window Expiration:** Clarify when a missed recurring occurrence transitions to `missed` (at the logical-day rollover boundary `04:00` local time, or at a task's planned end time).
+No unresolved product decisions block Milestone 1. Downstream details tracked in [docs/DECISIONS.md](./DECISIONS.md) (`Q-001`–`Q-003`):
+- Exact CSV/JSON plan import column specification (Milestone 8–9).
+- `project_based` goal progress calculation weighting (Milestone 7).
+- Default automatic backup interval cadence (Milestone 9).
