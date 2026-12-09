@@ -3,7 +3,8 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
-import { commands, type AppSettings, type ErrorPayload } from "../../lib/bindings";
+import { commands, type AppSettings } from "../../lib/bindings";
+import { getErrorMessage } from "../../lib/errors";
 import { queryKeys } from "../../lib/query-keys";
 
 const settingsFormSchema = z.object({
@@ -15,19 +16,15 @@ const settingsFormSchema = z.object({
     .string()
     .regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Day start time must use HH:MM (00:00–23:59)"),
   todayLayout: z.enum(["timeline", "grouped_by_plan"]),
+  defaultPriority: z.enum(["low", "medium", "high", "urgent"]),
+  defaultRolloverPolicy: z.enum(["carry_forward", "ask", "never"]),
+  autoRolloverEnabled: z.boolean(),
+  askBeforeCarryForward: z.boolean(),
+  showCompletedTasks: z.boolean(),
+  showCancelledTasks: z.boolean(),
 });
 
 type SettingsFormValues = z.infer<typeof settingsFormSchema>;
-
-function isErrorPayload(err: unknown): err is ErrorPayload {
-  return (
-    typeof err === "object" &&
-    err !== null &&
-    "code" in err &&
-    "message" in err &&
-    typeof (err as ErrorPayload).message === "string"
-  );
-}
 
 function toFormValues(settings: AppSettings): SettingsFormValues {
   return {
@@ -37,6 +34,12 @@ function toFormValues(settings: AppSettings): SettingsFormValues {
     timezone: settings.timezone,
     dayStartTime: settings.dayStartTime,
     todayLayout: settings.todayLayout,
+    defaultPriority: settings.defaultPriority,
+    defaultRolloverPolicy: settings.defaultRolloverPolicy,
+    autoRolloverEnabled: settings.autoRolloverEnabled,
+    askBeforeCarryForward: settings.askBeforeCarryForward,
+    showCompletedTasks: settings.showCompletedTasks,
+    showCancelledTasks: settings.showCancelledTasks,
   };
 }
 
@@ -66,6 +69,12 @@ export function SettingsPage() {
       timezone: "UTC",
       dayStartTime: "04:00",
       todayLayout: "timeline",
+      defaultPriority: "medium",
+      defaultRolloverPolicy: "carry_forward",
+      autoRolloverEnabled: true,
+      askBeforeCarryForward: false,
+      showCompletedTasks: true,
+      showCancelledTasks: false,
     },
   });
 
@@ -79,6 +88,8 @@ export function SettingsPage() {
     mutationFn: (values: SettingsFormValues) => commands.updateSettings(values),
     onSuccess: (updated) => {
       queryClient.setQueryData(queryKeys.settings, updated);
+      void queryClient.invalidateQueries({ queryKey: [...queryKeys.logicalToday] });
+      void queryClient.invalidateQueries({ queryKey: [...queryKeys.tasksRoot] });
       reset(toFormValues(updated));
     },
   });
@@ -92,21 +103,18 @@ export function SettingsPage() {
   }
 
   if (loadError) {
-    const message = isErrorPayload(loadError) ? loadError.message : "Failed to load settings.";
     return (
       <div
         role="alert"
         className="mx-auto max-w-2xl rounded-xl border border-red-400/50 bg-red-500/10 p-6 text-sm text-red-700 dark:text-red-300"
       >
-        {message}
+        {getErrorMessage(loadError, "Failed to load settings.")}
       </div>
     );
   }
 
   const mutationErrorMessage = mutation.error
-    ? isErrorPayload(mutation.error)
-      ? mutation.error.message
-      : "Failed to save settings."
+    ? getErrorMessage(mutation.error, "Failed to save settings.")
     : null;
 
   return (
@@ -120,82 +128,176 @@ export function SettingsPage() {
 
       <form
         onSubmit={handleSubmit((values) => mutation.mutate(values))}
-        className="space-y-5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 shadow-xs"
+        className="space-y-6 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 shadow-xs"
       >
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <label className="flex flex-col gap-1.5 text-sm">
-            <span className="font-medium">Theme</span>
-            <select
-              {...register("theme")}
-              className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-sm"
-            >
-              <option value="system">System</option>
-              <option value="light">Light</option>
-              <option value="dark">Dark</option>
-            </select>
-          </label>
+        <div className="space-y-4">
+          <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+            Display & Logical Day
+          </h2>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <label className="flex flex-col gap-1.5 text-sm">
+              <span className="font-medium">Theme</span>
+              <select
+                {...register("theme")}
+                className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-sm"
+              >
+                <option value="system">System</option>
+                <option value="light">Light</option>
+                <option value="dark">Dark</option>
+              </select>
+            </label>
 
-          <label className="flex flex-col gap-1.5 text-sm">
-            <span className="font-medium">Time Format</span>
-            <select
-              {...register("timeFormat")}
-              className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-sm"
-            >
-              <option value="24h">24-hour</option>
-              <option value="12h">12-hour</option>
-            </select>
-          </label>
+            <label className="flex flex-col gap-1.5 text-sm">
+              <span className="font-medium">Time Format</span>
+              <select
+                {...register("timeFormat")}
+                className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-sm"
+              >
+                <option value="24h">24-hour</option>
+                <option value="12h">12-hour</option>
+              </select>
+            </label>
 
-          <label className="flex flex-col gap-1.5 text-sm">
-            <span className="font-medium">Week Starts On</span>
-            <select
-              {...register("weekStartsOn")}
-              className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-sm"
-            >
-              <option value="monday">Monday</option>
-              <option value="sunday">Sunday</option>
-              <option value="saturday">Saturday</option>
-            </select>
-          </label>
+            <label className="flex flex-col gap-1.5 text-sm">
+              <span className="font-medium">Week Starts On</span>
+              <select
+                {...register("weekStartsOn")}
+                className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-sm"
+              >
+                <option value="monday">Monday</option>
+                <option value="sunday">Sunday</option>
+                <option value="saturday">Saturday</option>
+              </select>
+            </label>
 
-          <label className="flex flex-col gap-1.5 text-sm">
-            <span className="font-medium">Today Layout</span>
-            <select
-              {...register("todayLayout")}
-              className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-sm"
-            >
-              <option value="timeline">Timeline</option>
-              <option value="grouped_by_plan">Grouped by plan</option>
-            </select>
-          </label>
+            <label className="flex flex-col gap-1.5 text-sm">
+              <span className="font-medium">Today Layout</span>
+              <select
+                {...register("todayLayout")}
+                className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-sm"
+              >
+                <option value="timeline">Timeline</option>
+                <option value="grouped_by_plan">Grouped by plan</option>
+              </select>
+            </label>
 
-          <label className="flex flex-col gap-1.5 text-sm">
-            <span className="font-medium">Timezone (IANA)</span>
-            <input
-              type="text"
-              {...register("timezone")}
-              placeholder="e.g. America/Los_Angeles"
-              className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-sm"
-            />
-            {errors.timezone && (
-              <span className="text-xs text-red-600 dark:text-red-400">{errors.timezone.message}</span>
-            )}
-          </label>
+            <label className="flex flex-col gap-1.5 text-sm">
+              <span className="font-medium">Timezone (IANA)</span>
+              <input
+                type="text"
+                {...register("timezone")}
+                placeholder="e.g. America/Los_Angeles"
+                className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-sm"
+              />
+              {errors.timezone && (
+                <span className="text-xs text-red-600 dark:text-red-400">
+                  {errors.timezone.message}
+                </span>
+              )}
+            </label>
 
-          <label className="flex flex-col gap-1.5 text-sm">
-            <span className="font-medium">Logical Day Start (HH:MM)</span>
-            <input
-              type="text"
-              {...register("dayStartTime")}
-              placeholder="04:00"
-              className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-sm"
-            />
-            {errors.dayStartTime && (
-              <span className="text-xs text-red-600 dark:text-red-400">
-                {errors.dayStartTime.message}
+            <label className="flex flex-col gap-1.5 text-sm">
+              <span className="font-medium">Logical Day Start (HH:MM)</span>
+              <input
+                type="text"
+                {...register("dayStartTime")}
+                placeholder="04:00"
+                className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-sm"
+              />
+              {errors.dayStartTime && (
+                <span className="text-xs text-red-600 dark:text-red-400">
+                  {errors.dayStartTime.message}
+                </span>
+              )}
+            </label>
+          </div>
+        </div>
+
+        <div className="space-y-4 border-t border-[var(--border-subtle)] pt-5">
+          <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+            Tasks & Rollover
+          </h2>
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <label className="flex flex-col gap-1.5 text-sm">
+              <span className="font-medium">Default Task Priority</span>
+              <select
+                {...register("defaultPriority")}
+                className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-sm"
+              >
+                <option value="low">Low</option>
+                <option value="medium">Medium</option>
+                <option value="high">High</option>
+                <option value="urgent">Urgent</option>
+              </select>
+            </label>
+
+            <label className="flex flex-col gap-1.5 text-sm">
+              <span className="font-medium">Default Rollover Policy</span>
+              <select
+                {...register("defaultRolloverPolicy")}
+                className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-sm"
+              >
+                <option value="carry_forward">Carry Forward</option>
+                <option value="ask">Ask</option>
+                <option value="never">Never</option>
+              </select>
+            </label>
+          </div>
+
+          <div className="space-y-3">
+            <label className="flex items-start gap-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3.5 py-2.5 text-sm">
+              <input
+                type="checkbox"
+                {...register("autoRolloverEnabled")}
+                className="mt-1 h-4 w-4 accent-[var(--accent)]"
+              />
+              <span>
+                <span className="block font-medium">Automatic rollover enabled</span>
+                <span className="block text-xs text-[var(--text-secondary)]">
+                  When enabled, overdue manual tasks with policy “Carry Forward” move automatically
+                  to the new logical day. Disabling this stops silent auto-moves while still
+                  surfacing “Ask” prompts for your decision.
+                </span>
               </span>
-            )}
-          </label>
+            </label>
+
+            <label className="flex items-start gap-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3.5 py-2.5 text-sm">
+              <input
+                type="checkbox"
+                {...register("askBeforeCarryForward")}
+                className="mt-1 h-4 w-4 accent-[var(--accent)]"
+              />
+              <span>
+                <span className="block font-medium">Ask before carrying forward</span>
+                <span className="block text-xs text-[var(--text-secondary)]">
+                  Tasks with policy “Ask” always prompt on Today. Turn this on if you also want
+                  overdue “Carry Forward” tasks to ask for confirmation instead of moving
+                  automatically.
+                </span>
+              </span>
+            </label>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <label className="flex items-center gap-2.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3.5 py-2.5 text-sm">
+                <input
+                  type="checkbox"
+                  {...register("showCompletedTasks")}
+                  className="h-4 w-4 accent-[var(--accent)]"
+                />
+                <span className="font-medium">Show completed tasks</span>
+              </label>
+
+              <label className="flex items-center gap-2.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3.5 py-2.5 text-sm">
+                <input
+                  type="checkbox"
+                  {...register("showCancelledTasks")}
+                  className="h-4 w-4 accent-[var(--accent)]"
+                />
+                <span className="font-medium">Show cancelled tasks</span>
+              </label>
+            </div>
+          </div>
         </div>
 
         {mutationErrorMessage && (
@@ -216,7 +318,9 @@ export function SettingsPage() {
         <div className="flex items-center justify-between border-t border-[var(--border-subtle)] pt-4">
           <div className="text-xs text-[var(--text-secondary)]">
             <span>Version {settings?.version ?? 1}</span>
-            {settings?.deviceId && <span className="ml-3">Device {settings.deviceId.slice(0, 8)}…</span>}
+            {settings?.deviceId && (
+              <span className="ml-3">Device {settings.deviceId.slice(0, 8)}…</span>
+            )}
           </div>
           <button
             type="submit"

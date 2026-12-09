@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { commands, events, type Theme } from "../../lib/bindings";
 import { queryKeys, queryRootsForDomain } from "../../lib/query-keys";
+import { RolloverProvider } from "../../features/tasks/RolloverProvider";
 
 function resolveAppliedTheme(theme: Theme): "light" | "dark" {
   if (theme === "dark" || theme === "light") {
@@ -90,7 +91,7 @@ export function AppProviders({ children, queryClient }: { children: ReactNode; q
     <QueryClientProvider client={internalClient}>
       <DataChangedSubscriber client={internalClient} />
       <ThemeAndEventBridge />
-      {children}
+      <RolloverProvider>{children}</RolloverProvider>
     </QueryClientProvider>
   );
 }

@@ -22,7 +22,7 @@ use crate::commands::notes::{
 use crate::commands::rollover::{
     confirm_task_rollover, dismiss_task_rollover, list_pending_rollover_tasks, run_rollover,
 };
-use crate::commands::settings::{get_settings, update_settings};
+use crate::commands::settings::{get_logical_today, get_settings, update_settings};
 use crate::commands::tasks::{
     create_task, delete_task, duplicate_task, get_task, list_task_events, list_tasks,
     reorder_tasks, reschedule_task, restore_task, set_task_status, update_task,
@@ -32,6 +32,7 @@ fn specta_builder() -> Builder<tauri::Wry> {
     Builder::<tauri::Wry>::new()
         .commands(collect_commands![
             get_settings,
+            get_logical_today,
             update_settings,
             create_task,
             get_task,

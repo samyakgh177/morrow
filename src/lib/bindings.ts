@@ -7,6 +7,7 @@ import * as __TAURI_EVENT from "@tauri-apps/api/event";
 /** Commands */
 export const commands = {
 	getSettings: (options?: InvokeOptions) => __TAURI_INVOKE<AppSettings>("get_settings", undefined, options),
+	getLogicalToday: (options?: InvokeOptions) => __TAURI_INVOKE<string>("get_logical_today", undefined, options),
 	updateSettings: (input: UpdateSettingsInput_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<AppSettings>("update_settings", { input }, options),
 	createTask: (input: CreateTaskInput_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<TaskExecution_Serialize>("create_task", { input }, options),
 	getTask: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<TaskExecution_Serialize>("get_task", { id }, options),

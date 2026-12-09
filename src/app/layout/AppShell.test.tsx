@@ -34,10 +34,24 @@ const mockSettings: AppSettings = {
 vi.mock("../../lib/bindings", () => ({
   commands: {
     getSettings: vi.fn(async () => mockSettings),
+    getLogicalToday: vi.fn(async () => "2026-12-09"),
     updateSettings: vi.fn(async () => mockSettings),
+    listTasks: vi.fn(async () => []),
+    listPendingRolloverTasks: vi.fn(async () => []),
+    runRollover: vi.fn(async () => ({
+      logicalToday: "2026-12-09",
+      autoRolloverEnabled: true,
+      carriedOver: [],
+      pendingAsks: [],
+    })),
   },
   events: {
     dataChanged: {
+      listen: vi.fn(async () => () => {}),
+    },
+  },
+  tauriEvents: {
+    windowFocus: {
       listen: vi.fn(async () => () => {}),
     },
   },
