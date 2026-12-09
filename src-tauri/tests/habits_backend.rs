@@ -5,12 +5,14 @@ use chrono::{DateTime, TimeZone, Utc};
 use uuid::Uuid;
 
 use morrow_lib::application::habit_service::HabitService;
+use morrow_lib::application::settings_service::SettingsService;
 use morrow_lib::domain::clock::Clock;
 use morrow_lib::domain::error::AppError;
 use morrow_lib::domain::habit::{
     CreateHabitInput, HabitFilter, HabitFrequency, HabitLogFilter, HabitLogStatus, HabitStatus,
     HabitTrackingType, LogHabitInput, UpdateHabitInput, UpdateHabitLogInput,
 };
+use morrow_lib::domain::settings::{UpdateSettingsInput, WeekStart};
 use morrow_lib::infrastructure::db::Database;
 use morrow_lib::infrastructure::id::UuidV7Generator;
 
@@ -500,4 +502,109 @@ fn duration_multi_entry_and_habit_log_restore_with_conflict_and_version_checks()
     let b1_unchanged = all_bool.iter().find(|l| l.id == b1.id).unwrap();
     assert!(b1_unchanged.deleted_at.is_some());
     assert_eq!(b1_unchanged.version, del_b1.version);
+}
+
+#[test]
+fn habit_progress_respects_timezone_logical_day_week_start_and_log_mutations() {
+    // 2026-12-10 03:30 UTC -> in UTC with 04:00 day_start, logical_today is 2026-12-09
+    let h = setup_harness(Utc.with_ymd_and_hms(2026, 12, 10, 3, 30, 0).unwrap());
+    let settings_svc = SettingsService::new(Arc::clone(&h.db), h.clock.clone());
+
+    let habit = h
+        .habits
+        .create_habit(CreateHabitInput {
+            name: "Water".into(),
+            tracking_type: Some(HabitTrackingType::Numeric),
+            frequency: HabitFrequency::Weekly,
+            target_count: Some(2),
+            target_value: Some(2.0),
+            min_threshold: Some(1.0),
+            unit: Some("L".into()),
+            start_date: "2026-12-01".into(),
+            ..Default::default()
+        })
+        .unwrap();
+
+    // Log 1.0 L on 2026-12-07 and 1.0 L on 2026-12-09
+    let l1 = h
+        .habits
+        .log_habit(LogHabitInput {
+            habit_id: habit.id.clone(),
+            log_date: "2026-12-07".into(),
+            status: HabitLogStatus::Completed,
+            numeric_value: Some(1.0),
+            duration_seconds: None,
+            note: None,
+        })
+        .unwrap();
+    let l2 = h
+        .habits
+        .log_habit(LogHabitInput {
+            habit_id: habit.id.clone(),
+            log_date: "2026-12-09".into(),
+            status: HabitLogStatus::Completed,
+            numeric_value: Some(1.0),
+            duration_seconds: None,
+            note: None,
+        })
+        .unwrap();
+
+    // Under UTC + Monday start: current week is 2026-12-07..2026-12-13, completed 2/2 -> streak 1
+    let p_utc = h.habits.get_habit_progress(&habit.id).unwrap();
+    assert_eq!(p_utc.logical_today, "2026-12-09");
+    assert_eq!(p_utc.current_period.period_start, "2026-12-07");
+    assert_eq!(p_utc.current_period.completed_count, 2);
+    assert_eq!(p_utc.current_streak, 1);
+
+    // Soft-deleting l2 drops completed_count to 1 and streak to 0
+    let del_l2 = h.habits.delete_habit_log(&l2.id, l2.version).unwrap();
+    let p_after_del = h.habits.get_habit_progress(&habit.id).unwrap();
+    assert_eq!(p_after_del.current_period.completed_count, 1);
+    assert_eq!(p_after_del.current_streak, 0);
+
+    // Restoring l2 restores completed_count to 2 and streak to 1
+    h.habits.restore_habit_log(&del_l2.id, del_l2.version).unwrap();
+    let p_after_restore = h.habits.get_habit_progress(&habit.id).unwrap();
+    assert_eq!(p_after_restore.current_period.completed_count, 2);
+    assert_eq!(p_after_restore.current_streak, 1);
+
+    // Updating l1 below min_threshold (0.5 < 1.0) drops completed_count to 1
+    h.habits
+        .update_habit_log(UpdateHabitLogInput {
+            id: l1.id.clone(),
+            expected_version: l1.version,
+            numeric_value: Some(0.5),
+            ..Default::default()
+        })
+        .unwrap();
+    let p_after_edit = h.habits.get_habit_progress(&habit.id).unwrap();
+    assert_eq!(p_after_edit.current_period.completed_count, 1);
+
+    // Switching timezone to Asia/Tokyo (+09:00 -> 12:30 local on 2026-12-10) and week_starts_on = Sunday
+    // shifts logical_today to 2026-12-10 and week_start to 2026-12-06 without rewriting stored log_dates!
+    settings_svc
+        .update_settings(UpdateSettingsInput {
+            timezone: Some("Asia/Tokyo".into()),
+            week_starts_on: Some(WeekStart::Sunday),
+            ..Default::default()
+        })
+        .unwrap();
+    let list_with = h
+        .habits
+        .list_habits_with_progress(HabitFilter::default())
+        .unwrap();
+    assert_eq!(list_with.len(), 1);
+    assert_eq!(list_with[0].progress.logical_today, "2026-12-10");
+    assert_eq!(list_with[0].progress.current_period.period_start, "2026-12-06");
+
+    // Stored log_dates remain unchanged
+    let raw_logs = h
+        .habits
+        .list_habit_logs(HabitLogFilter {
+            habit_id: habit.id,
+            ..Default::default()
+        })
+        .unwrap();
+    let dates: Vec<&str> = raw_logs.iter().map(|l| l.log_date.as_str()).collect();
+    assert_eq!(dates, vec!["2026-12-09", "2026-12-07"]);
 }

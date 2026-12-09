@@ -17,6 +17,21 @@ export function useHabitsQuery(filter: HabitFilter = {}) {
   });
 }
 
+export function useHabitsWithProgressQuery(filter: HabitFilter = {}) {
+  return useQuery({
+    queryKey: [...queryKeys.habitsWithProgress, filter],
+    queryFn: () => commands.listHabitsWithProgress(filter),
+  });
+}
+
+export function useHabitProgressQuery(habitId: string | undefined) {
+  return useQuery({
+    queryKey: queryKeys.habitProgress(habitId ?? ""),
+    enabled: Boolean(habitId),
+    queryFn: () => commands.getHabitProgress(habitId!),
+  });
+}
+
 export function useHabitLogsQuery(filter: HabitLogFilter, enabled = true) {
   return useQuery({
     queryKey: queryKeys.habitLogs(

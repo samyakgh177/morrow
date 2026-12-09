@@ -19,6 +19,8 @@ export const queryKeys = {
     ["calendar", "range", startDate, endDate, includeDeleted] as const,
   calendarActivity: (id: string) => ["calendar", "activity", id] as const,
   habits: ["habits"] as const,
+  habitsWithProgress: ["habits", "withProgress"] as const,
+  habitProgress: (habitId: string) => ["habits", "progress", habitId] as const,
   habitLogs: (
     habitId: string,
     dateFrom?: string,

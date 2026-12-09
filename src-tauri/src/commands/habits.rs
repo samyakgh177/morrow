@@ -8,8 +8,8 @@ use crate::commands::events::{DataChanged, DataDomain};
 use crate::domain::activity::ActivityEvent;
 use crate::domain::error::{AppError, ErrorPayload};
 use crate::domain::habit::{
-    CreateHabitInput, Habit, HabitFilter, HabitLog, HabitLogFilter, LogHabitInput,
-    UpdateHabitInput, UpdateHabitLogInput,
+    CreateHabitInput, Habit, HabitFilter, HabitLog, HabitLogFilter, HabitProgress,
+    HabitWithProgress, LogHabitInput, UpdateHabitInput, UpdateHabitLogInput,
 };
 
 fn emit_habits_changed(app: &AppHandle) {
@@ -248,4 +248,28 @@ pub async fn restore_habit_log(
     .map_err(|e| e.to_payload())?;
     emit_habits_changed(&app);
     Ok(restored)
+}
+
+#[tauri::command]
+pub async fn get_habit_progress(
+    state: State<'_, AppState>,
+    habit_id: String,
+) -> Result<HabitProgress, ErrorPayload> {
+    let service = Arc::clone(&state.habit_service);
+    tauri::async_runtime::spawn_blocking(move || service.get_habit_progress(&habit_id))
+        .await
+        .map_err(|_| AppError::DbError(None).to_payload())?
+        .map_err(|e| e.to_payload())
+}
+
+#[tauri::command]
+pub async fn list_habits_with_progress(
+    state: State<'_, AppState>,
+    filter: HabitFilter,
+) -> Result<Vec<HabitWithProgress>, ErrorPayload> {
+    let service = Arc::clone(&state.habit_service);
+    tauri::async_runtime::spawn_blocking(move || service.list_habits_with_progress(filter))
+        .await
+        .map_err(|_| AppError::DbError(None).to_payload())?
+        .map_err(|e| e.to_payload())
 }

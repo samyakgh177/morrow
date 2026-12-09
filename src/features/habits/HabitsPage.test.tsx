@@ -2,7 +2,13 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AppShell } from "../../app/layout/AppShell";
-import type { ActivityEvent, AppSettings, Habit, HabitLog } from "../../lib/bindings";
+import type {
+  ActivityEvent,
+  AppSettings,
+  Habit,
+  HabitLog,
+  HabitProgress,
+} from "../../lib/bindings";
 import { useUiStore } from "../../stores/ui-store";
 import { HabitsPage } from "./HabitsPage";
 
@@ -11,6 +17,8 @@ const mockCommands = vi.hoisted(() => ({
   getLogicalToday: vi.fn(),
   getActiveTimer: vi.fn(),
   listHabits: vi.fn(),
+  listHabitsWithProgress: vi.fn(),
+  getHabitProgress: vi.fn(),
   createHabit: vi.fn(),
   updateHabit: vi.fn(),
   pauseHabit: vi.fn(),
@@ -111,6 +119,48 @@ function makeClient() {
   });
 }
 
+function makeProgress(habitId = "hab-1", overrides: Partial<HabitProgress> = {}): HabitProgress {
+  return {
+    habitId,
+    logicalToday: "2026-12-10",
+    currentStreak: 3,
+    bestStreak: 5,
+    currentPeriod: {
+      periodStart: "2026-12-10",
+      periodEnd: "2026-12-10",
+      completedCount: 1,
+      targetCount: 1,
+      state: "completed",
+      todayQualified: true,
+      todayNumericTotal: null,
+      todayDurationSeconds: null,
+    },
+    recentPeriods: [
+      {
+        periodStart: "2026-12-09",
+        periodEnd: "2026-12-09",
+        completedCount: 1,
+        targetCount: 1,
+        state: "completed",
+        todayQualified: true,
+        todayNumericTotal: null,
+        todayDurationSeconds: null,
+      },
+      {
+        periodStart: "2026-12-10",
+        periodEnd: "2026-12-10",
+        completedCount: 1,
+        targetCount: 1,
+        state: "completed",
+        todayQualified: true,
+        todayNumericTotal: null,
+        todayDurationSeconds: null,
+      },
+    ],
+    ...overrides,
+  };
+}
+
 describe("M6 Gate 6A Habits UI", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -126,11 +176,14 @@ describe("M6 Gate 6A Habits UI", () => {
       calendarTaskModal: null,
       habitModal: null,
       habitLogModal: null,
+      habitDetailId: null,
     });
     mockCommands.getSettings.mockResolvedValue(makeSettings());
     mockCommands.getLogicalToday.mockResolvedValue("2026-12-10");
     mockCommands.getActiveTimer.mockResolvedValue(null);
     mockCommands.listHabits.mockResolvedValue([]);
+    mockCommands.listHabitsWithProgress.mockResolvedValue([]);
+    mockCommands.getHabitProgress.mockResolvedValue(makeProgress());
     mockCommands.listHabitLogs.mockResolvedValue([]);
     mockCommands.listHabitActivity.mockResolvedValue([]);
   });
@@ -150,7 +203,9 @@ describe("M6 Gate 6A Habits UI", () => {
       },
     ];
 
-    mockCommands.listHabits.mockResolvedValue([habit]);
+    mockCommands.listHabitsWithProgress.mockResolvedValue([
+      { habit, progress: makeProgress(habit.id) },
+    ]);
     mockCommands.listHabitActivity.mockResolvedValue(activities);
     mockCommands.createHabit.mockResolvedValue(
       makeHabit({ id: "hab-2", name: "Meditate", trackingType: "boolean" }),
@@ -219,7 +274,9 @@ describe("M6 Gate 6A Habits UI", () => {
     const l2 = makeLog({ id: "hl-2", numericValue: 1.0, note: null });
 
     let logs = [l1];
-    mockCommands.listHabits.mockResolvedValue([habit]);
+    mockCommands.listHabitsWithProgress.mockResolvedValue([
+      { habit, progress: makeProgress(habit.id) },
+    ]);
     mockCommands.listHabitLogs.mockImplementation(async () => logs);
     mockCommands.logHabit
       .mockImplementationOnce(async () => {
@@ -303,11 +360,11 @@ describe("M6 Gate 6A Habits UI", () => {
     });
 
     let currentHabit = active;
-    mockCommands.listHabits.mockImplementation(async (filter) => {
+    mockCommands.listHabitsWithProgress.mockImplementation(async (filter) => {
       if (currentHabit.deletedAt !== null && !filter?.includeDeleted) {
         return [];
       }
-      return [currentHabit];
+      return [{ habit: currentHabit, progress: makeProgress(currentHabit.id) }];
     });
     mockCommands.pauseHabit.mockImplementation(async () => {
       currentHabit = paused;
@@ -376,7 +433,9 @@ describe("M6 Gate 6A Habits UI", () => {
     });
 
     let restored = false;
-    mockCommands.listHabits.mockResolvedValue([habit]);
+    mockCommands.listHabitsWithProgress.mockResolvedValue([
+      { habit, progress: makeProgress(habit.id) },
+    ]);
     mockCommands.listHabitLogs
       .mockRejectedValueOnce(new Error("Failed to read habit logs"))
       .mockImplementation(async (filter) => {
@@ -433,5 +492,342 @@ describe("M6 Gate 6A Habits UI", () => {
       expect(mockCommands.restoreHabitLog).toHaveBeenLastCalledWith("hl-del", 2);
     });
     expect(await within(logDialog).findByText("Total: 0.75 L")).toBeInTheDocument();
+  });
+});
+
+describe("M6 Gate 6B Streak Engine & History Drawer", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    useUiStore.setState({
+      activeRoute: "habits",
+      sidebarCollapsed: false,
+      quickCaptureOpen: false,
+      timeLogsTaskId: null,
+      pendingTimerSwitchTarget: null,
+      recurringModal: null,
+      editingRecurringOccurrence: null,
+      calendarEventModal: null,
+      calendarTaskModal: null,
+      habitModal: null,
+      habitLogModal: null,
+      habitDetailId: null,
+    });
+    mockCommands.getSettings.mockResolvedValue(makeSettings());
+    mockCommands.getLogicalToday.mockResolvedValue("2026-12-10");
+    mockCommands.getActiveTimer.mockResolvedValue(null);
+    mockCommands.listHabits.mockResolvedValue([]);
+    mockCommands.listHabitsWithProgress.mockResolvedValue([]);
+    mockCommands.getHabitProgress.mockResolvedValue(makeProgress());
+    mockCommands.listHabitLogs.mockResolvedValue([]);
+    mockCommands.listHabitActivity.mockResolvedValue([]);
+  });
+
+  it("renders streak badges and all four period states on HabitsPage", async () => {
+    const hCompleted = makeHabit({ id: "h-comp", name: "Hydrate" });
+    const hRest = makeHabit({ id: "h-rest", name: "Stretch" });
+    const hSkipped = makeHabit({ id: "h-skip", name: "Read" });
+    const hIncomplete = makeHabit({ id: "h-inc", name: "Meditate" });
+
+    mockCommands.listHabitsWithProgress.mockResolvedValue([
+      {
+        habit: hCompleted,
+        progress: makeProgress("h-comp", {
+          currentStreak: 4,
+          bestStreak: 9,
+          currentPeriod: {
+            periodStart: "2026-12-10",
+            periodEnd: "2026-12-10",
+            completedCount: 1,
+            targetCount: 1,
+            state: "completed",
+            todayQualified: true,
+            todayNumericTotal: null,
+            todayDurationSeconds: null,
+          },
+        }),
+      },
+      {
+        habit: hRest,
+        progress: makeProgress("h-rest", {
+          currentStreak: 2,
+          bestStreak: 6,
+          currentPeriod: {
+            periodStart: "2026-12-10",
+            periodEnd: "2026-12-10",
+            completedCount: 0,
+            targetCount: 1,
+            state: "rest",
+            todayQualified: false,
+            todayNumericTotal: null,
+            todayDurationSeconds: null,
+          },
+        }),
+      },
+      {
+        habit: hSkipped,
+        progress: makeProgress("h-skip", {
+          currentStreak: 0,
+          bestStreak: 5,
+          currentPeriod: {
+            periodStart: "2026-12-10",
+            periodEnd: "2026-12-10",
+            completedCount: 0,
+            targetCount: 1,
+            state: "skipped",
+            todayQualified: false,
+            todayNumericTotal: null,
+            todayDurationSeconds: null,
+          },
+        }),
+      },
+      {
+        habit: hIncomplete,
+        progress: makeProgress("h-inc", {
+          currentStreak: 1,
+          bestStreak: 3,
+          currentPeriod: {
+            periodStart: "2026-12-10",
+            periodEnd: "2026-12-10",
+            completedCount: 0,
+            targetCount: 1,
+            state: "incomplete",
+            todayQualified: false,
+            todayNumericTotal: null,
+            todayDurationSeconds: null,
+          },
+        }),
+      },
+    ]);
+
+    const client = makeClient();
+    render(
+      <QueryClientProvider client={client}>
+        <HabitsPage />
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByText("Current streak: 4")).toBeInTheDocument();
+    expect(screen.getByText("Best: 9")).toBeInTheDocument();
+    expect(screen.getByText("completed")).toBeInTheDocument();
+    expect(screen.getByText("rest")).toBeInTheDocument();
+    expect(screen.getByText("skipped")).toBeInTheDocument();
+    expect(screen.getByText("incomplete")).toBeInTheDocument();
+  });
+
+  it("opens HabitDetailDrawer, backdates/edits/deletes/restores logs, shows activity, and refreshes progress", async () => {
+    const habit = makeHabit();
+    let logs: HabitLog[] = [
+      makeLog({
+        id: "hl-old",
+        logDate: "2026-12-08",
+        numericValue: 1.5,
+        version: 1,
+      }),
+    ];
+    let currentStreak = 3;
+
+    mockCommands.listHabitsWithProgress.mockImplementation(async () => [
+      {
+        habit,
+        progress: makeProgress(habit.id, { currentStreak }),
+      },
+    ]);
+    mockCommands.getHabitProgress.mockImplementation(async () =>
+      makeProgress(habit.id, { currentStreak }),
+    );
+    mockCommands.listHabitLogs.mockImplementation(async (filter) => {
+      return logs.filter((l) => filter.includeDeleted || l.deletedAt === null);
+    });
+    mockCommands.listHabitActivity.mockResolvedValue([
+      {
+        id: "act-1",
+        entityType: "habit",
+        entityId: habit.id,
+        eventType: "created",
+        oldValue: null,
+        newValue: null,
+        occurredAt: "2026-12-01T08:00:00.000Z",
+      },
+    ]);
+    mockCommands.logHabit.mockImplementation(async (input) => {
+      const created = makeLog({
+        id: "hl-backdated",
+        logDate: input.logDate,
+        numericValue: input.numericValue ?? null,
+        note: input.note ?? null,
+      });
+      logs = [created, ...logs];
+      currentStreak = 4;
+      return created;
+    });
+    mockCommands.updateHabitLog.mockImplementation(async (input) => {
+      const updated = makeLog({
+        id: input.id,
+        logDate: "2026-12-08",
+        numericValue: input.numericValue ?? 1.5,
+        note: input.note ?? null,
+        version: 2,
+      });
+      logs = logs.map((l) => (l.id === input.id ? updated : l));
+      return updated;
+    });
+    mockCommands.deleteHabitLog.mockImplementation(async (id) => {
+      const deleted = makeLog({
+        id,
+        logDate: "2026-12-08",
+        numericValue: 2,
+        deletedAt: "2026-12-10T11:00:00.000Z",
+        version: 3,
+      });
+      logs = logs.map((l) => (l.id === id ? deleted : l));
+      currentStreak = 2;
+      return deleted;
+    });
+    mockCommands.restoreHabitLog.mockImplementation(async (id) => {
+      const restored = makeLog({
+        id,
+        logDate: "2026-12-08",
+        numericValue: 2,
+        deletedAt: null,
+        version: 4,
+      });
+      logs = logs.map((l) => (l.id === id ? restored : l));
+      currentStreak = 3;
+      return restored;
+    });
+
+    const client = makeClient();
+    render(
+      <QueryClientProvider client={client}>
+        <AppShell>
+          <HabitsPage />
+        </AppShell>
+      </QueryClientProvider>,
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "History Drink Water" }));
+    const drawer = await screen.findByRole("dialog", { name: "Habit history: Drink Water" });
+
+    // Cmd/Ctrl+K suppressed while HabitDetailDrawer is open
+    await act(async () => {
+      fireEvent.keyDown(window, { key: "k", metaKey: true });
+    });
+    expect(useUiStore.getState().quickCaptureOpen).toBe(false);
+
+    // Shows activity event & existing log
+    expect(await within(drawer).findByText("created")).toBeInTheDocument();
+    expect(await within(drawer).findByText("2026-12-01T08:00:00.000Z")).toBeInTheDocument();
+    expect(await within(drawer).findByText("2026-12-08")).toBeInTheDocument();
+
+    // Backdate a log entry
+    fireEvent.change(within(drawer).getByLabelText("Date"), {
+      target: { value: "2026-12-09" },
+    });
+    fireEvent.change(within(drawer).getByLabelText("Value (L)"), {
+      target: { value: "2" },
+    });
+    fireEvent.click(within(drawer).getByRole("button", { name: "Save Entry" }));
+
+    await waitFor(() => {
+      expect(mockCommands.logHabit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          habitId: "hab-1",
+          logDate: "2026-12-09",
+          status: "completed",
+          numericValue: 2,
+        }),
+      );
+    });
+    await waitFor(() => {
+      expect(within(drawer).getByText("4")).toBeInTheDocument();
+    });
+
+    // Edit historical log
+    fireEvent.click(within(drawer).getByRole("button", { name: "Edit log 2026-12-08" }));
+    fireEvent.change(within(drawer).getByLabelText("Edit historical log value"), {
+      target: { value: "2.25" },
+    });
+    fireEvent.click(within(drawer).getByRole("button", { name: "Save" }));
+    await waitFor(() => {
+      expect(mockCommands.updateHabitLog).toHaveBeenCalledWith(
+        expect.objectContaining({ id: "hl-old", numericValue: 2.25, expectedVersion: 1 }),
+      );
+    });
+
+    // Delete historical log
+    fireEvent.click(within(drawer).getByRole("button", { name: "Delete log 2026-12-08" }));
+    await waitFor(() => {
+      expect(mockCommands.deleteHabitLog).toHaveBeenCalledWith("hl-old", 2);
+    });
+    await waitFor(() => {
+      expect(within(drawer).getByText("2")).toBeInTheDocument();
+    });
+
+    // Toggle Show deleted & restore
+    fireEvent.click(within(drawer).getByLabelText("Show deleted"));
+    fireEvent.click(
+      await within(drawer).findByRole("button", { name: "Restore log 2026-12-08" }),
+    );
+    await waitFor(() => {
+      expect(mockCommands.restoreHabitLog).toHaveBeenCalledWith("hl-old", 3);
+    });
+    await waitFor(() => {
+      expect(within(drawer).getByText("3")).toBeInTheDocument();
+    });
+  });
+
+  it("shows progress/log/activity query errors with Retry in HabitDetailDrawer", async () => {
+    const habit = makeHabit();
+    mockCommands.listHabitsWithProgress.mockResolvedValue([
+      { habit, progress: makeProgress(habit.id) },
+    ]);
+    mockCommands.getHabitProgress
+      .mockRejectedValueOnce(new Error("Progress load failed"))
+      .mockResolvedValueOnce(makeProgress(habit.id, { currentStreak: 7 }));
+    mockCommands.listHabitLogs
+      .mockRejectedValueOnce(new Error("Logs load failed"))
+      .mockResolvedValueOnce([]);
+    mockCommands.listHabitActivity
+      .mockRejectedValueOnce(new Error("Activity load failed"))
+      .mockResolvedValueOnce([
+        {
+          id: "act-retry",
+          entityType: "habit",
+          entityId: habit.id,
+          eventType: "resumed",
+          oldValue: null,
+          newValue: null,
+          occurredAt: "2026-12-10T09:00:00.000Z",
+        },
+      ]);
+
+    const client = makeClient();
+    render(
+      <QueryClientProvider client={client}>
+        <HabitsPage />
+      </QueryClientProvider>,
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "History Drink Water" }));
+    const drawer = await screen.findByRole("dialog", { name: "Habit history: Drink Water" });
+
+    expect(await within(drawer).findByText("Progress load failed")).toBeInTheDocument();
+    expect(await within(drawer).findByText("Logs load failed")).toBeInTheDocument();
+    expect(await within(drawer).findByText("Activity load failed")).toBeInTheDocument();
+    expect(
+      within(drawer).queryByText("No activity events recorded."),
+    ).not.toBeInTheDocument();
+
+    const retryButtons = within(drawer).getAllByRole("button", { name: "Retry" });
+    expect(retryButtons).toHaveLength(3);
+    for (const btn of retryButtons) {
+      fireEvent.click(btn);
+    }
+
+    await waitFor(() => {
+      expect(within(drawer).getByText("7")).toBeInTheDocument();
+    });
+    expect(await within(drawer).findByText("No habit logs recorded yet.")).toBeInTheDocument();
+    expect(await within(drawer).findByText("resumed")).toBeInTheDocument();
   });
 });

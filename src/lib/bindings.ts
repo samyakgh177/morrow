@@ -90,6 +90,8 @@ export const commands = {
 	updateHabitLog: (input: UpdateHabitLogInput_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<HabitLog_Serialize>("update_habit_log", { input }, options),
 	deleteHabitLog: (id: string, expectedVersion: number, options?: InvokeOptions) => __TAURI_INVOKE<HabitLog_Serialize>("delete_habit_log", { id, expectedVersion }, options),
 	restoreHabitLog: (id: string, expectedVersion: number, options?: InvokeOptions) => __TAURI_INVOKE<HabitLog_Serialize>("restore_habit_log", { id, expectedVersion }, options),
+	getHabitProgress: (habitId: string, options?: InvokeOptions) => __TAURI_INVOKE<HabitProgress_Serialize>("get_habit_progress", { habitId }, options),
+	listHabitsWithProgress: (filter: HabitFilter_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<HabitWithProgress_Serialize[]>("list_habits_with_progress", { filter }, options),
 };
 
 /** Events */
@@ -628,9 +630,67 @@ export type HabitLog_Serialize = {
 	version: number,
 };
 
+export type HabitPeriodState = "completed" | "rest" | "skipped" | "incomplete";
+
+export type HabitPeriodSummary = HabitPeriodSummary_Serialize | HabitPeriodSummary_Deserialize;
+
+export type HabitPeriodSummary_Deserialize = {
+	periodStart: string,
+	periodEnd: string,
+	state: HabitPeriodState,
+	completedCount: number,
+	targetCount: number,
+	todayNumericTotal?: number | null,
+	todayDurationSeconds?: number | null,
+	todayQualified: boolean,
+};
+
+export type HabitPeriodSummary_Serialize = {
+	periodStart: string,
+	periodEnd: string,
+	state: HabitPeriodState,
+	completedCount: number,
+	targetCount: number,
+	todayNumericTotal: number | null,
+	todayDurationSeconds: number | null,
+	todayQualified: boolean,
+};
+
+export type HabitProgress = HabitProgress_Serialize | HabitProgress_Deserialize;
+
+export type HabitProgress_Deserialize = {
+	habitId: string,
+	logicalToday: string,
+	currentStreak: number,
+	bestStreak: number,
+	currentPeriod: HabitPeriodSummary_Deserialize,
+	recentPeriods: HabitPeriodSummary_Deserialize[],
+};
+
+export type HabitProgress_Serialize = {
+	habitId: string,
+	logicalToday: string,
+	currentStreak: number,
+	bestStreak: number,
+	currentPeriod: HabitPeriodSummary_Serialize,
+	recentPeriods: HabitPeriodSummary_Serialize[],
+};
+
 export type HabitStatus = "active" | "paused" | "archived";
 
 export type HabitTrackingType = "boolean" | "numeric" | "duration";
+
+export type HabitWithProgress = HabitWithProgress_Serialize | HabitWithProgress_Deserialize;
+
+export type HabitWithProgress_Deserialize = {
+	habit: Habit_Deserialize,
+	progress: HabitProgress_Deserialize,
+};
+
+export type HabitWithProgress_Serialize = {
+	habit: Habit_Serialize,
+	progress: HabitProgress_Serialize,
+};
 
 /**  Habit definition entity mapped to `habits`. */
 export type Habit_Deserialize = {

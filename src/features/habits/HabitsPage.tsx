@@ -3,6 +3,7 @@ import {
   Archive,
   CheckCircle2,
   Flame,
+  History,
   Pause,
   Pencil,
   Play,
@@ -10,24 +11,33 @@ import {
   RotateCcw,
   Trash2,
 } from "lucide-react";
-import type { HabitStatus } from "../../lib/bindings";
+import type { HabitPeriodState, HabitStatus } from "../../lib/bindings";
 import { getErrorMessage } from "../../lib/errors";
 import { useUiStore } from "../../stores/ui-store";
 import { useLogicalTodayQuery } from "../tasks/task-queries";
 import {
   useArchiveHabitMutation,
   useDeleteHabitMutation,
-  useHabitsQuery,
+  useHabitsWithProgressQuery,
   usePauseHabitMutation,
   useRestoreHabitMutation,
   useResumeHabitMutation,
 } from "./habit-queries";
+import { HabitDetailDrawer } from "./HabitDetailDrawer";
 import { HabitFormModal } from "./HabitFormModal";
 import { HabitLogModal } from "./HabitLogModal";
+
+const PERIOD_STATE_STYLES: Record<HabitPeriodState, string> = {
+  completed: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
+  rest: "bg-sky-500/15 text-sky-700 dark:text-sky-300",
+  skipped: "bg-amber-500/15 text-amber-700 dark:text-amber-300",
+  incomplete: "bg-[var(--bg-muted)] text-[var(--text-secondary)]",
+};
 
 export function HabitsPage() {
   const openHabitModal = useUiStore((s) => s.openHabitModal);
   const openHabitLogModal = useUiStore((s) => s.openHabitLogModal);
+  const openHabitDetail = useUiStore((s) => s.openHabitDetail);
 
   const [statusFilter, setStatusFilter] = useState<HabitStatus | "all">("all");
   const [includeDeleted, setIncludeDeleted] = useState(false);
@@ -35,10 +45,10 @@ export function HabitsPage() {
 
   const { data: logicalToday } = useLogicalTodayQuery();
   const {
-    data: habits = [],
+    data: items = [],
     isLoading,
     error,
-  } = useHabitsQuery({
+  } = useHabitsWithProgressQuery({
     status: statusFilter === "all" ? undefined : statusFilter,
     includeDeleted,
   });
@@ -144,13 +154,13 @@ export function HabitsPage() {
         </div>
       )}
 
-      {habits.length === 0 ? (
+      {items.length === 0 ? (
         <div className="rounded-xl border border-dashed border-[var(--border-subtle)] bg-[var(--bg-surface)] p-8 text-center text-sm text-[var(--text-secondary)]">
           No habits found for this filter.
         </div>
       ) : (
         <ul className="space-y-2.5">
-          {habits.map((habit) => {
+          {items.map(({ habit, progress }) => {
             const isDeleted = habit.deletedAt !== null;
             return (
               <li
@@ -194,9 +204,36 @@ export function HabitsPage() {
                       </span>
                     )}
                   </div>
+
+                  <div className="flex flex-wrap items-center gap-2 pt-0.5 text-[11px]">
+                    <span className="font-medium text-[var(--text-primary)]">
+                      Current streak: {progress.currentStreak}
+                    </span>
+                    <span className="text-[var(--text-secondary)]">
+                      Best: {progress.bestStreak}
+                    </span>
+                    <span
+                      className={`rounded-full px-2 py-0.5 font-medium capitalize ${PERIOD_STATE_STYLES[progress.currentPeriod.state]}`}
+                    >
+                      {progress.currentPeriod.state}
+                    </span>
+                    <span className="text-[var(--text-secondary)]">
+                      {progress.currentPeriod.completedCount}/{progress.currentPeriod.targetCount}{" "}
+                      this period
+                    </span>
+                  </div>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    aria-label={`History ${habit.name}`}
+                    onClick={() => openHabitDetail(habit.id)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] px-2 py-1 text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-muted)]"
+                  >
+                    <History className="h-3.5 w-3.5" />
+                    History
+                  </button>
                   {isDeleted ? (
                     <button
                       type="button"
@@ -324,6 +361,7 @@ export function HabitsPage() {
 
       <HabitFormModal />
       <HabitLogModal />
+      <HabitDetailDrawer habits={items.map((item) => item.habit)} />
     </section>
   );
 }

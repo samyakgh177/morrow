@@ -1,12 +1,16 @@
-use chrono::NaiveDate;
+use std::collections::HashMap;
+
+use chrono::{Datelike, Duration, NaiveDate, Weekday};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
 use crate::domain::calendar::validate_local_date;
 use crate::domain::error::{AppError, AppResult};
 use crate::domain::recurrence::RecurrenceWeekday;
-use crate::domain::settings::validate_hh_mm;
+use crate::domain::settings::{WeekStart, validate_hh_mm};
 use crate::domain::task::deserialize_patch_field;
+
+pub const NUMERIC_EPSILON: f64 = 1e-9;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "snake_case")]
@@ -663,6 +667,492 @@ fn validate_log_payload(
     Ok(())
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum HabitPeriodState {
+    Completed,
+    Rest,
+    Skipped,
+    Incomplete,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct HabitPeriodSummary {
+    pub period_start: String,
+    pub period_end: String,
+    pub state: HabitPeriodState,
+    pub completed_count: i32,
+    pub target_count: i32,
+    pub today_numeric_total: Option<f64>,
+    pub today_duration_seconds: Option<i32>,
+    pub today_qualified: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct HabitProgress {
+    pub habit_id: String,
+    pub logical_today: String,
+    pub current_streak: i32,
+    pub best_streak: i32,
+    pub current_period: HabitPeriodSummary,
+    pub recent_periods: Vec<HabitPeriodSummary>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct HabitWithProgress {
+    pub habit: Habit,
+    pub progress: HabitProgress,
+}
+
+fn to_recurrence_weekday(w: Weekday) -> RecurrenceWeekday {
+    match w {
+        Weekday::Mon => RecurrenceWeekday::Mon,
+        Weekday::Tue => RecurrenceWeekday::Tue,
+        Weekday::Wed => RecurrenceWeekday::Wed,
+        Weekday::Thu => RecurrenceWeekday::Thu,
+        Weekday::Fri => RecurrenceWeekday::Fri,
+        Weekday::Sat => RecurrenceWeekday::Sat,
+        Weekday::Sun => RecurrenceWeekday::Sun,
+    }
+}
+
+fn week_start_for_date(date: NaiveDate, week_starts_on: WeekStart) -> NaiveDate {
+    let start_num = match week_starts_on {
+        WeekStart::Monday => 0i64,
+        WeekStart::Saturday => 5i64,
+        WeekStart::Sunday => 6i64,
+    };
+    let current_num = i64::from(date.weekday().num_days_from_monday());
+    let delta = (current_num - start_num + 7) % 7;
+    date - Duration::days(delta)
+}
+
+fn month_bounds(date: NaiveDate) -> AppResult<(NaiveDate, NaiveDate)> {
+    let first = NaiveDate::from_ymd_opt(date.year(), date.month(), 1)
+        .ok_or_else(|| AppError::Validation("Invalid month start date.".into()))?;
+    let next_month_first = if date.month() == 12 {
+        NaiveDate::from_ymd_opt(date.year() + 1, 1, 1)
+    } else {
+        NaiveDate::from_ymd_opt(date.year(), date.month() + 1, 1)
+    }
+    .ok_or_else(|| AppError::Validation("Invalid next month date.".into()))?;
+    let last = next_month_first - Duration::days(1);
+    Ok((first, last))
+}
+
+struct DayEvaluation {
+    qualified: bool,
+    explicit_rest: bool,
+    explicit_skipped: bool,
+    numeric_total: f64,
+    duration_total: i32,
+}
+
+fn evaluate_day_logs(habit: &Habit, logs: &[&HabitLog]) -> DayEvaluation {
+    let explicit_rest = logs.iter().any(|l| l.status == HabitLogStatus::Rest);
+    let explicit_skipped = logs.iter().any(|l| l.status == HabitLogStatus::Skipped);
+
+    let mut numeric_total = 0.0f64;
+    let mut duration_total_i64 = 0i64;
+    let mut has_completed = false;
+
+    for log in logs {
+        if log.status == HabitLogStatus::Completed {
+            has_completed = true;
+            if let Some(v) = log.numeric_value {
+                numeric_total += v;
+            }
+            if let Some(d) = log.duration_seconds {
+                duration_total_i64 += i64::from(d);
+            }
+        }
+    }
+
+    let qualified = match habit.tracking_type {
+        HabitTrackingType::Boolean => has_completed,
+        HabitTrackingType::Numeric => {
+            if let Some(mt) = habit.min_threshold {
+                numeric_total + NUMERIC_EPSILON >= mt
+            } else if let Some(tv) = habit.target_value {
+                numeric_total + NUMERIC_EPSILON >= tv
+            } else {
+                numeric_total > 0.0
+            }
+        }
+        HabitTrackingType::Duration => {
+            let total_f64 = duration_total_i64 as f64;
+            if let Some(mt) = habit.min_threshold {
+                total_f64 + NUMERIC_EPSILON >= mt
+            } else if let Some(tv) = habit.target_value {
+                total_f64 + NUMERIC_EPSILON >= tv
+            } else {
+                duration_total_i64 > 0
+            }
+        }
+    };
+
+    DayEvaluation {
+        qualified,
+        explicit_rest,
+        explicit_skipped,
+        numeric_total,
+        duration_total: duration_total_i64.clamp(0, i64::from(i32::MAX)) as i32,
+    }
+}
+
+fn is_habit_scheduled_on(habit: &Habit, d: NaiveDate, start_date: NaiveDate) -> bool {
+    let wd = to_recurrence_weekday(d.weekday());
+    match habit.frequency {
+        HabitFrequency::Daily | HabitFrequency::Weekly | HabitFrequency::Monthly => {
+            habit.weekdays.is_empty() || habit.weekdays.contains(&wd)
+        }
+        HabitFrequency::Custom => {
+            (d - start_date).num_days() % i64::from(habit.interval_value) == 0
+        }
+    }
+}
+
+fn is_habit_rest_day(habit: &Habit, d: NaiveDate) -> bool {
+    let wd = to_recurrence_weekday(d.weekday());
+    habit.rest_days.contains(&wd)
+}
+
+/// Pure, deterministic frequency-aware streak and period-progress evaluator.
+pub fn evaluate_habit_progress(
+    habit: &Habit,
+    logs: &[HabitLog],
+    logical_today: NaiveDate,
+    week_starts_on: WeekStart,
+) -> AppResult<HabitProgress> {
+    let start_date = NaiveDate::parse_from_str(&habit.start_date, "%Y-%m-%d")
+        .map_err(|_| AppError::Validation("Invalid habit start_date.".into()))?;
+    let end_date_opt = habit
+        .end_date
+        .as_deref()
+        .map(|raw| {
+            NaiveDate::parse_from_str(raw, "%Y-%m-%d")
+                .map_err(|_| AppError::Validation("Invalid habit end_date.".into()))
+        })
+        .transpose()?;
+
+    let mut logs_by_date: HashMap<NaiveDate, Vec<&HabitLog>> = HashMap::new();
+    for log in logs {
+        if log.deleted_at.is_some() || log.habit_id != habit.id {
+            continue;
+        }
+        if let Ok(d) = NaiveDate::parse_from_str(&log.log_date, "%Y-%m-%d") {
+            logs_by_date.entry(d).or_default().push(log);
+        }
+    }
+
+    let today_logs = logs_by_date.get(&logical_today).map(Vec::as_slice).unwrap_or(&[]);
+    let today_eval = evaluate_day_logs(habit, today_logs);
+    let today_numeric_total = if habit.tracking_type == HabitTrackingType::Numeric {
+        Some(today_eval.numeric_total)
+    } else {
+        None
+    };
+    let today_duration_seconds = if habit.tracking_type == HabitTrackingType::Duration {
+        Some(today_eval.duration_total)
+    } else {
+        None
+    };
+
+    let today_str = logical_today.format("%Y-%m-%d").to_string();
+
+    if logical_today < start_date {
+        let (p_start, p_end) = match habit.frequency {
+            HabitFrequency::Daily | HabitFrequency::Custom => (logical_today, logical_today),
+            HabitFrequency::Weekly => {
+                let ws = week_start_for_date(logical_today, week_starts_on);
+                (ws, ws + Duration::days(6))
+            }
+            HabitFrequency::Monthly => month_bounds(logical_today)?,
+        };
+        let current_period = HabitPeriodSummary {
+            period_start: p_start.format("%Y-%m-%d").to_string(),
+            period_end: p_end.format("%Y-%m-%d").to_string(),
+            state: HabitPeriodState::Incomplete,
+            completed_count: 0,
+            target_count: habit.target_count.unwrap_or(1),
+            today_numeric_total,
+            today_duration_seconds,
+            today_qualified: today_eval.qualified,
+        };
+        return Ok(HabitProgress {
+            habit_id: habit.id.clone(),
+            logical_today: today_str,
+            current_streak: 0,
+            best_streak: 0,
+            current_period,
+            recent_periods: Vec::new(),
+        });
+    }
+
+    let eval_end = match end_date_opt {
+        Some(e) if e < logical_today => e,
+        _ => logical_today,
+    };
+
+    let mut running_streak = 0i32;
+    let mut best_streak = 0i32;
+    let mut periods: Vec<HabitPeriodSummary> = Vec::new();
+
+    match habit.frequency {
+        HabitFrequency::Daily | HabitFrequency::Custom => {
+            let mut d = start_date;
+            while d <= eval_end {
+                let day_logs = logs_by_date.get(&d).map(Vec::as_slice).unwrap_or(&[]);
+                let eval = evaluate_day_logs(habit, day_logs);
+                let is_rest_day = is_habit_rest_day(habit, d);
+                let is_scheduled = is_habit_scheduled_on(habit, d, start_date);
+                let is_neutral = !is_scheduled || is_rest_day;
+                let is_open_today = d == logical_today
+                    && end_date_opt.is_none_or(|e| logical_today <= e);
+
+                // Evaluate schedule/rest eligibility before completion/skip logs so
+                // completions or skips on neutral dates never affect streaks or counts.
+                let (state, completed_count) = if is_neutral {
+                    (HabitPeriodState::Rest, 0)
+                } else if eval.qualified {
+                    running_streak += 1;
+                    best_streak = best_streak.max(running_streak);
+                    (HabitPeriodState::Completed, 1)
+                } else if eval.explicit_rest {
+                    (HabitPeriodState::Rest, 0)
+                } else if eval.explicit_skipped {
+                    running_streak = 0;
+                    (HabitPeriodState::Skipped, 0)
+                } else if is_open_today {
+                    (HabitPeriodState::Incomplete, 0)
+                } else {
+                    running_streak = 0;
+                    (HabitPeriodState::Incomplete, 0)
+                };
+
+                if !is_neutral || d == eval_end {
+                    let d_str = d.format("%Y-%m-%d").to_string();
+                    periods.push(HabitPeriodSummary {
+                        period_start: d_str.clone(),
+                        period_end: d_str,
+                        state,
+                        completed_count,
+                        target_count: 1,
+                        today_numeric_total: if d == logical_today { today_numeric_total } else { None },
+                        today_duration_seconds: if d == logical_today { today_duration_seconds } else { None },
+                        today_qualified: if d == logical_today {
+                            !is_neutral && today_eval.qualified
+                        } else {
+                            completed_count > 0
+                        },
+                    });
+                }
+
+                d += Duration::days(1);
+            }
+        }
+        HabitFrequency::Weekly => {
+            let mut ws = week_start_for_date(start_date, week_starts_on);
+            let last_ws = week_start_for_date(eval_end, week_starts_on);
+            while ws <= last_ws {
+                let we = ws + Duration::days(6);
+                let active_start = ws.max(start_date);
+                let active_end = we.min(eval_end);
+
+                let mut qualified_days = 0i32;
+                let mut explicit_rest_days = 0i32;
+                let mut explicit_skipped_days = 0i32;
+                let mut elapsed_scheduled_non_rest_days = 0i32;
+
+                let mut d = active_start;
+                while d <= active_end {
+                    let is_rest_day = is_habit_rest_day(habit, d);
+                    let is_scheduled = is_habit_scheduled_on(habit, d, start_date);
+
+                    // Only scheduled non-rest dates can contribute completions, explicit rest,
+                    // or streak-breaking skips; neutral dates are ignored by aggregation.
+                    if is_scheduled && !is_rest_day {
+                        elapsed_scheduled_non_rest_days += 1;
+                        let day_logs = logs_by_date.get(&d).map(Vec::as_slice).unwrap_or(&[]);
+                        let eval = evaluate_day_logs(habit, day_logs);
+                        if eval.qualified {
+                            qualified_days += 1;
+                        } else if eval.explicit_rest {
+                            explicit_rest_days += 1;
+                        } else if eval.explicit_skipped {
+                            explicit_skipped_days += 1;
+                        }
+                    }
+                    d += Duration::days(1);
+                }
+
+                // Derive default target for selected-weekday weekly habits from the full
+                // applicable week [max(ws, start_date), min(we, end_date)] rather than
+                // active_end so the target remains stable throughout an open week.
+                let target = habit.target_count.unwrap_or_else(|| {
+                    if !habit.weekdays.is_empty() {
+                        let full_week_end = match end_date_opt {
+                            Some(e) => we.min(e),
+                            None => we,
+                        };
+                        let mut full_scheduled_non_rest = 0i32;
+                        let mut wd_cursor = active_start;
+                        while wd_cursor <= full_week_end {
+                            if is_habit_scheduled_on(habit, wd_cursor, start_date)
+                                && !is_habit_rest_day(habit, wd_cursor)
+                            {
+                                full_scheduled_non_rest += 1;
+                            }
+                            wd_cursor += Duration::days(1);
+                        }
+                        full_scheduled_non_rest.max(1)
+                    } else {
+                        1
+                    }
+                });
+
+                let is_open_period = logical_today >= ws
+                    && logical_today <= we
+                    && end_date_opt.is_none_or(|e| logical_today <= e);
+
+                // A skip on a scheduled non-rest date breaks the streak even if target_count was met.
+                let state = if explicit_skipped_days > 0 {
+                    running_streak = 0;
+                    HabitPeriodState::Skipped
+                } else if qualified_days >= target {
+                    running_streak += 1;
+                    best_streak = best_streak.max(running_streak);
+                    HabitPeriodState::Completed
+                } else if is_open_period {
+                    HabitPeriodState::Incomplete
+                } else if explicit_rest_days > 0 || elapsed_scheduled_non_rest_days == 0 {
+                    HabitPeriodState::Rest
+                } else {
+                    running_streak = 0;
+                    HabitPeriodState::Incomplete
+                };
+
+                let includes_today = logical_today >= ws && logical_today <= we;
+                let today_is_neutral =
+                    !is_habit_scheduled_on(habit, logical_today, start_date)
+                        || is_habit_rest_day(habit, logical_today);
+                periods.push(HabitPeriodSummary {
+                    period_start: ws.format("%Y-%m-%d").to_string(),
+                    period_end: we.format("%Y-%m-%d").to_string(),
+                    state,
+                    completed_count: qualified_days,
+                    target_count: target,
+                    today_numeric_total: if includes_today { today_numeric_total } else { None },
+                    today_duration_seconds: if includes_today { today_duration_seconds } else { None },
+                    today_qualified: !today_is_neutral && today_eval.qualified,
+                });
+
+                ws += Duration::days(7);
+            }
+        }
+        HabitFrequency::Monthly => {
+            let (mut ms, _) = month_bounds(start_date)?;
+            let (last_ms, _) = month_bounds(eval_end)?;
+            while ms <= last_ms {
+                let (_, me) = month_bounds(ms)?;
+                let active_start = ms.max(start_date);
+                let active_end = me.min(eval_end);
+
+                let mut qualified_days = 0i32;
+                let mut explicit_rest_days = 0i32;
+                let mut explicit_skipped_days = 0i32;
+                let mut elapsed_scheduled_non_rest_days = 0i32;
+
+                let mut d = active_start;
+                while d <= active_end {
+                    let is_rest_day = is_habit_rest_day(habit, d);
+                    let is_scheduled = is_habit_scheduled_on(habit, d, start_date);
+
+                    // Only scheduled non-rest dates can contribute completions, explicit rest,
+                    // or streak-breaking skips; neutral dates are ignored by aggregation.
+                    if is_scheduled && !is_rest_day {
+                        elapsed_scheduled_non_rest_days += 1;
+                        let day_logs = logs_by_date.get(&d).map(Vec::as_slice).unwrap_or(&[]);
+                        let eval = evaluate_day_logs(habit, day_logs);
+                        if eval.qualified {
+                            qualified_days += 1;
+                        } else if eval.explicit_rest {
+                            explicit_rest_days += 1;
+                        } else if eval.explicit_skipped {
+                            explicit_skipped_days += 1;
+                        }
+                    }
+                    d += Duration::days(1);
+                }
+
+                let target = habit.target_count.unwrap_or(1);
+                let is_open_period = logical_today >= ms
+                    && logical_today <= me
+                    && end_date_opt.is_none_or(|e| logical_today <= e);
+
+                // A skip on a scheduled non-rest date breaks the streak even if target_count was met.
+                let state = if explicit_skipped_days > 0 {
+                    running_streak = 0;
+                    HabitPeriodState::Skipped
+                } else if qualified_days >= target {
+                    running_streak += 1;
+                    best_streak = best_streak.max(running_streak);
+                    HabitPeriodState::Completed
+                } else if is_open_period {
+                    HabitPeriodState::Incomplete
+                } else if explicit_rest_days > 0 || elapsed_scheduled_non_rest_days == 0 {
+                    HabitPeriodState::Rest
+                } else {
+                    running_streak = 0;
+                    HabitPeriodState::Incomplete
+                };
+
+                let includes_today = logical_today >= ms && logical_today <= me;
+                let today_is_neutral =
+                    !is_habit_scheduled_on(habit, logical_today, start_date)
+                        || is_habit_rest_day(habit, logical_today);
+                periods.push(HabitPeriodSummary {
+                    period_start: ms.format("%Y-%m-%d").to_string(),
+                    period_end: me.format("%Y-%m-%d").to_string(),
+                    state,
+                    completed_count: qualified_days,
+                    target_count: target,
+                    today_numeric_total: if includes_today { today_numeric_total } else { None },
+                    today_duration_seconds: if includes_today { today_duration_seconds } else { None },
+                    today_qualified: !today_is_neutral && today_eval.qualified,
+                });
+
+                ms = me + Duration::days(1);
+            }
+        }
+    }
+
+    let current_period = periods.last().cloned().unwrap_or(HabitPeriodSummary {
+        period_start: today_str.clone(),
+        period_end: today_str.clone(),
+        state: HabitPeriodState::Incomplete,
+        completed_count: 0,
+        target_count: habit.target_count.unwrap_or(1),
+        today_numeric_total,
+        today_duration_seconds,
+        today_qualified: today_eval.qualified,
+    });
+
+    let recent_periods: Vec<HabitPeriodSummary> = periods.into_iter().rev().take(14).collect();
+
+    Ok(HabitProgress {
+        habit_id: habit.id.clone(),
+        logical_today: today_str,
+        current_streak: running_streak,
+        best_streak,
+        current_period,
+        recent_periods,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -745,5 +1235,492 @@ mod tests {
             "2026-12-10T08:00:00.000Z".into(),
         );
         assert!(matches!(skip_with_val, Err(AppError::Validation(_))));
+    }
+
+    fn make_test_habit(
+        tracking_type: HabitTrackingType,
+        frequency: HabitFrequency,
+        start_date: &str,
+    ) -> Habit {
+        Habit::new(
+            "hab-1".into(),
+            CreateHabitInput {
+                name: "Test Habit".into(),
+                tracking_type: Some(tracking_type),
+                frequency,
+                start_date: start_date.into(),
+                ..Default::default()
+            },
+            "2026-12-01T00:00:00.000Z".into(),
+        )
+        .unwrap()
+    }
+
+    fn make_completed_log(id: &str, habit: &Habit, log_date: &str, num: Option<f64>, dur: Option<i32>) -> HabitLog {
+        HabitLog::new(
+            id.into(),
+            habit,
+            LogHabitInput {
+                habit_id: habit.id.clone(),
+                log_date: log_date.into(),
+                status: HabitLogStatus::Completed,
+                numeric_value: num,
+                duration_seconds: dur,
+                note: None,
+            },
+            "2026-12-01T08:00:00.000Z".into(),
+        )
+        .unwrap()
+    }
+
+    fn make_status_log(id: &str, habit: &Habit, log_date: &str, status: HabitLogStatus) -> HabitLog {
+        HabitLog::new(
+            id.into(),
+            habit,
+            LogHabitInput {
+                habit_id: habit.id.clone(),
+                log_date: log_date.into(),
+                status,
+                numeric_value: None,
+                duration_seconds: None,
+                note: None,
+            },
+            "2026-12-01T08:00:00.000Z".into(),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn evaluates_daily_streaks_rest_skipped_open_today_and_closed_missed() {
+        let mut habit = make_test_habit(HabitTrackingType::Boolean, HabitFrequency::Daily, "2026-12-01");
+        habit.rest_days = vec![RecurrenceWeekday::Thu]; // 2026-12-03 is Thursday
+
+        // Dec 1: completed, Dec 2: explicit rest, Dec 3: configured rest (Thu), Dec 4: completed, Dec 5: open today unlogged
+        let logs = vec![
+            make_completed_log("l1", &habit, "2026-12-01", None, None),
+            make_status_log("l2", &habit, "2026-12-02", HabitLogStatus::Rest),
+            make_completed_log("l3", &habit, "2026-12-04", None, None),
+        ];
+        let p_open = evaluate_habit_progress(
+            &habit,
+            &logs,
+            NaiveDate::from_ymd_opt(2026, 12, 5).unwrap(),
+            WeekStart::Monday,
+        )
+        .unwrap();
+        assert_eq!(p_open.current_streak, 2);
+        assert_eq!(p_open.best_streak, 2);
+        assert_eq!(p_open.current_period.state, HabitPeriodState::Incomplete);
+
+        // Once Dec 5 closes unlogged (evaluating on Dec 6), streak resets to 0
+        let p_closed = evaluate_habit_progress(
+            &habit,
+            &logs,
+            NaiveDate::from_ymd_opt(2026, 12, 6).unwrap(),
+            WeekStart::Monday,
+        )
+        .unwrap();
+        assert_eq!(p_closed.current_streak, 0);
+        assert_eq!(p_closed.best_streak, 2);
+
+        // Explicit skipped on Dec 2 breaks streak (so Dec 1 -> 1, Dec 2 skipped -> 0, Dec 4 -> 1)
+        let mut logs_skip = logs.clone();
+        logs_skip[1] = make_status_log("l2", &habit, "2026-12-02", HabitLogStatus::Skipped);
+        let p_skip = evaluate_habit_progress(
+            &habit,
+            &logs_skip,
+            NaiveDate::from_ymd_opt(2026, 12, 5).unwrap(),
+            WeekStart::Monday,
+        )
+        .unwrap();
+        assert_eq!(p_skip.current_streak, 1);
+        assert_eq!(p_skip.best_streak, 1);
+    }
+
+    #[test]
+    fn evaluates_daily_with_selected_weekdays_and_custom_interval() {
+        // Daily with Mon/Wed/Fri only
+        let mut weekday_habit = make_test_habit(HabitTrackingType::Boolean, HabitFrequency::Daily, "2026-12-07"); // Mon
+        weekday_habit.weekdays = vec![RecurrenceWeekday::Mon, RecurrenceWeekday::Wed, RecurrenceWeekday::Fri];
+        let logs = vec![
+            make_completed_log("l1", &weekday_habit, "2026-12-07", None, None), // Mon
+            make_completed_log("l2", &weekday_habit, "2026-12-09", None, None), // Wed
+        ];
+        // Thu Dec 10 is neutral (unscheduled) -> streak remains 2
+        let p_wd = evaluate_habit_progress(
+            &weekday_habit,
+            &logs,
+            NaiveDate::from_ymd_opt(2026, 12, 10).unwrap(),
+            WeekStart::Monday,
+        )
+        .unwrap();
+        assert_eq!(p_wd.current_streak, 2);
+
+        // Custom interval every 3 days: Dec 1, Dec 4, Dec 7, Dec 10 (end_date = Dec 10)
+        let mut custom = make_test_habit(HabitTrackingType::Boolean, HabitFrequency::Custom, "2026-12-01");
+        custom.interval_value = 3;
+        custom.end_date = Some("2026-12-10".into());
+        let custom_logs = vec![
+            make_completed_log("c1", &custom, "2026-12-01", None, None),
+            make_completed_log("c2", &custom, "2026-12-04", None, None),
+            make_completed_log("c3", &custom, "2026-12-07", None, None),
+        ];
+        // On Dec 10 (still open), streak is 3; on Dec 11 (after end_date, Dec 10 closed unlogged), streak is 0
+        let p_c_open = evaluate_habit_progress(
+            &custom,
+            &custom_logs,
+            NaiveDate::from_ymd_opt(2026, 12, 10).unwrap(),
+            WeekStart::Monday,
+        )
+        .unwrap();
+        assert_eq!(p_c_open.current_streak, 3);
+        let p_c_after = evaluate_habit_progress(
+            &custom,
+            &custom_logs,
+            NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
+            WeekStart::Monday,
+        )
+        .unwrap();
+        assert_eq!(p_c_after.current_streak, 0);
+        assert_eq!(p_c_after.best_streak, 3);
+    }
+
+    #[test]
+    fn evaluates_weekly_boundaries_and_monthly_leap_year() {
+        // 2x per week starting 2026-12-01 (Tue).
+        let mut weekly = make_test_habit(HabitTrackingType::Boolean, HabitFrequency::Weekly, "2026-12-01");
+        weekly.target_count = Some(2);
+        // Week 1 (Mon Nov 30..Sun Dec 6): Dec 1, Dec 4 -> 2 completions
+        // Week 2 (Mon Dec 7..Sun Dec 13): Dec 8 -> 1 completion (still open on Dec 10)
+        let w_logs = vec![
+            make_completed_log("w1", &weekly, "2026-12-01", None, None),
+            make_completed_log("w2", &weekly, "2026-12-04", None, None),
+            make_completed_log("w3", &weekly, "2026-12-08", None, None),
+        ];
+        let p_mon = evaluate_habit_progress(
+            &weekly,
+            &w_logs,
+            NaiveDate::from_ymd_opt(2026, 12, 10).unwrap(),
+            WeekStart::Monday,
+        )
+        .unwrap();
+        assert_eq!(p_mon.current_streak, 1);
+        assert_eq!(p_mon.current_period.period_start, "2026-12-07");
+        assert_eq!(p_mon.current_period.completed_count, 1);
+        assert_eq!(p_mon.current_period.target_count, 2);
+
+        // With Saturday week start, Dec 5..Dec 11 is the current week (contains Dec 8 only -> 1/2),
+        // while Nov 28..Dec 4 contains Dec 1 & Dec 4 -> 2/2!
+        let p_sat = evaluate_habit_progress(
+            &weekly,
+            &w_logs,
+            NaiveDate::from_ymd_opt(2026, 12, 10).unwrap(),
+            WeekStart::Saturday,
+        )
+        .unwrap();
+        assert_eq!(p_sat.current_period.period_start, "2026-12-05");
+        assert_eq!(p_sat.current_period.period_end, "2026-12-11");
+        assert_eq!(p_sat.current_streak, 1);
+
+        // Monthly leap-year February 2024
+        let mut monthly = make_test_habit(HabitTrackingType::Boolean, HabitFrequency::Monthly, "2024-02-01");
+        monthly.target_count = Some(1);
+        let m_logs = vec![
+            make_completed_log("m1", &monthly, "2024-02-29", None, None),
+        ];
+        let p_feb = evaluate_habit_progress(
+            &monthly,
+            &m_logs,
+            NaiveDate::from_ymd_opt(2024, 3, 5).unwrap(),
+            WeekStart::Sunday,
+        )
+        .unwrap();
+        assert_eq!(p_feb.current_streak, 1);
+        assert_eq!(p_feb.recent_periods[1].period_end, "2024-02-29");
+    }
+
+    #[test]
+    fn evaluates_numeric_float_tolerance_threshold_precedence_and_historical_recalculation() {
+        let mut num = make_test_habit(HabitTrackingType::Numeric, HabitFrequency::Daily, "2026-12-08");
+        num.target_value = Some(0.5);
+        num.min_threshold = Some(0.3);
+
+        // 0.1 + 0.2 = 0.30000000000000004 in IEEE 754; test exact boundary 0.1 + 0.2 >= 0.3
+        let mut logs = vec![
+            make_completed_log("n1", &num, "2026-12-08", Some(0.1), None),
+            make_completed_log("n2", &num, "2026-12-08", Some(0.2), None),
+            make_completed_log("n3", &num, "2026-12-09", Some(0.3), None),
+        ];
+        let p1 = evaluate_habit_progress(
+            &num,
+            &logs,
+            NaiveDate::from_ymd_opt(2026, 12, 9).unwrap(),
+            WeekStart::Monday,
+        )
+        .unwrap();
+        assert_eq!(p1.current_streak, 2);
+
+        // Soft-deleting n2 drops Dec 8 total to 0.1 < 0.3 -> streak recalculates to 1
+        logs[1].deleted_at = Some("2026-12-09T12:00:00.000Z".into());
+        let p2 = evaluate_habit_progress(
+            &num,
+            &logs,
+            NaiveDate::from_ymd_opt(2026, 12, 9).unwrap(),
+            WeekStart::Monday,
+        )
+        .unwrap();
+        assert_eq!(p2.current_streak, 1);
+        assert_eq!(p2.best_streak, 1);
+    }
+
+    #[test]
+    fn neutral_dates_ignore_completions_and_skips_across_daily_and_custom() {
+        // 1. Daily habit with Sunday as configured rest day (2026-12-06 is Sunday)
+        let mut daily_rest =
+            make_test_habit(HabitTrackingType::Boolean, HabitFrequency::Daily, "2026-12-05");
+        daily_rest.rest_days = vec![RecurrenceWeekday::Sun];
+
+        // Completion on configured rest day (Dec 6) must not count; streak stays 1 from Dec 5
+        let logs_comp_on_rest = vec![
+            make_completed_log("r1", &daily_rest, "2026-12-05", None, None),
+            make_completed_log("r2", &daily_rest, "2026-12-06", None, None),
+        ];
+        let p_rest_comp = evaluate_habit_progress(
+            &daily_rest,
+            &logs_comp_on_rest,
+            NaiveDate::from_ymd_opt(2026, 12, 6).unwrap(),
+            WeekStart::Monday,
+        )
+        .unwrap();
+        assert_eq!(p_rest_comp.current_streak, 1);
+        assert_eq!(p_rest_comp.current_period.state, HabitPeriodState::Rest);
+        assert_eq!(p_rest_comp.current_period.completed_count, 0);
+        assert!(!p_rest_comp.current_period.today_qualified);
+
+        // Skip on configured rest day (Dec 6) must not break the streak from Dec 5
+        let logs_skip_on_rest = vec![
+            make_completed_log("r3", &daily_rest, "2026-12-05", None, None),
+            make_status_log("r4", &daily_rest, "2026-12-06", HabitLogStatus::Skipped),
+            make_completed_log("r5", &daily_rest, "2026-12-07", None, None),
+        ];
+        let p_rest_skip = evaluate_habit_progress(
+            &daily_rest,
+            &logs_skip_on_rest,
+            NaiveDate::from_ymd_opt(2026, 12, 7).unwrap(),
+            WeekStart::Monday,
+        )
+        .unwrap();
+        assert_eq!(p_rest_skip.current_streak, 2);
+
+        // 2. Daily habit with selected weekdays Mon/Wed/Fri (2026-12-07 Mon, Dec 8 Tue, Dec 9 Wed)
+        let mut daily_wd =
+            make_test_habit(HabitTrackingType::Boolean, HabitFrequency::Daily, "2026-12-07");
+        daily_wd.weekdays = vec![
+            RecurrenceWeekday::Mon,
+            RecurrenceWeekday::Wed,
+            RecurrenceWeekday::Fri,
+        ];
+        // Completion on unselected Tuesday (Dec 8) does not count
+        let logs_wd_comp = vec![
+            make_completed_log("w1", &daily_wd, "2026-12-07", None, None),
+            make_completed_log("w2", &daily_wd, "2026-12-08", None, None),
+        ];
+        let p_wd_comp = evaluate_habit_progress(
+            &daily_wd,
+            &logs_wd_comp,
+            NaiveDate::from_ymd_opt(2026, 12, 8).unwrap(),
+            WeekStart::Monday,
+        )
+        .unwrap();
+        assert_eq!(p_wd_comp.current_streak, 1);
+        assert_eq!(p_wd_comp.current_period.state, HabitPeriodState::Rest);
+        assert_eq!(p_wd_comp.current_period.completed_count, 0);
+
+        // Skip on unselected Tuesday (Dec 8) does not break streak
+        let logs_wd_skip = vec![
+            make_completed_log("w3", &daily_wd, "2026-12-07", None, None),
+            make_status_log("w4", &daily_wd, "2026-12-08", HabitLogStatus::Skipped),
+            make_completed_log("w5", &daily_wd, "2026-12-09", None, None),
+        ];
+        let p_wd_skip = evaluate_habit_progress(
+            &daily_wd,
+            &logs_wd_skip,
+            NaiveDate::from_ymd_opt(2026, 12, 9).unwrap(),
+            WeekStart::Monday,
+        )
+        .unwrap();
+        assert_eq!(p_wd_skip.current_streak, 2);
+
+        // 3. Custom interval every 3 days starting Dec 7 (scheduled: Dec 7, Dec 10; non-scheduled: Dec 8, Dec 9)
+        let mut custom =
+            make_test_habit(HabitTrackingType::Boolean, HabitFrequency::Custom, "2026-12-07");
+        custom.interval_value = 3;
+        let logs_custom = vec![
+            make_completed_log("c1", &custom, "2026-12-07", None, None),
+            make_completed_log("c2", &custom, "2026-12-08", None, None),
+            make_status_log("c3", &custom, "2026-12-09", HabitLogStatus::Skipped),
+            make_completed_log("c4", &custom, "2026-12-10", None, None),
+        ];
+        let p_custom_mid = evaluate_habit_progress(
+            &custom,
+            &logs_custom,
+            NaiveDate::from_ymd_opt(2026, 12, 8).unwrap(),
+            WeekStart::Monday,
+        )
+        .unwrap();
+        // Dec 8 completion does not count
+        assert_eq!(p_custom_mid.current_streak, 1);
+        assert_eq!(p_custom_mid.current_period.completed_count, 0);
+        assert_eq!(p_custom_mid.current_period.state, HabitPeriodState::Rest);
+
+        let p_custom_end = evaluate_habit_progress(
+            &custom,
+            &logs_custom,
+            NaiveDate::from_ymd_opt(2026, 12, 10).unwrap(),
+            WeekStart::Monday,
+        )
+        .unwrap();
+        // Dec 9 skip did not break streak; Dec 7 + Dec 10 = 2
+        assert_eq!(p_custom_end.current_streak, 2);
+    }
+
+    #[test]
+    fn weekly_and_monthly_aggregation_respects_neutral_dates_skips_and_stable_targets() {
+        // 1. Weekly habit: Mon/Wed/Fri selected, Sun rest day, no explicit target_count
+        let mut weekly =
+            make_test_habit(HabitTrackingType::Boolean, HabitFrequency::Weekly, "2026-12-07");
+        weekly.weekdays = vec![
+            RecurrenceWeekday::Mon,
+            RecurrenceWeekday::Wed,
+            RecurrenceWeekday::Fri,
+        ];
+        weekly.rest_days = vec![RecurrenceWeekday::Sun];
+
+        // On Monday (Dec 7) with Monday completed: target must already be 3 (Mon, Wed, Fri),
+        // so it must NOT appear completed on Monday and then flip to incomplete on Wednesday.
+        let logs_mon = vec![
+            make_completed_log("wm1", &weekly, "2026-12-07", None, None),
+            // Completion on unselected Tuesday & configured rest Sunday must NOT count
+            make_completed_log("wm2", &weekly, "2026-12-08", None, None),
+            make_completed_log("wm3", &weekly, "2026-12-13", None, None),
+        ];
+        let p_on_mon = evaluate_habit_progress(
+            &weekly,
+            &logs_mon,
+            NaiveDate::from_ymd_opt(2026, 12, 7).unwrap(),
+            WeekStart::Monday,
+        )
+        .unwrap();
+        assert_eq!(p_on_mon.current_period.target_count, 3);
+        assert_eq!(p_on_mon.current_period.completed_count, 1);
+        assert_eq!(p_on_mon.current_period.state, HabitPeriodState::Incomplete);
+        assert_eq!(p_on_mon.current_streak, 0);
+
+        // On Wednesday (Dec 9), target remains 3 and Tuesday completion was ignored
+        let p_on_wed = evaluate_habit_progress(
+            &weekly,
+            &logs_mon,
+            NaiveDate::from_ymd_opt(2026, 12, 9).unwrap(),
+            WeekStart::Monday,
+        )
+        .unwrap();
+        assert_eq!(p_on_wed.current_period.target_count, 3);
+        assert_eq!(p_on_wed.current_period.completed_count, 1);
+        assert_eq!(p_on_wed.current_period.state, HabitPeriodState::Incomplete);
+
+        // After week closes (Dec 14): 1/3 with no skip -> closed incomplete
+        let p_closed_inc = evaluate_habit_progress(
+            &weekly,
+            &logs_mon,
+            NaiveDate::from_ymd_opt(2026, 12, 14).unwrap(),
+            WeekStart::Monday,
+        )
+        .unwrap();
+        assert_eq!(p_closed_inc.recent_periods[1].state, HabitPeriodState::Incomplete);
+        assert_eq!(p_closed_inc.recent_periods[1].completed_count, 1);
+        assert_eq!(p_closed_inc.current_streak, 0);
+
+        // 2. Scheduled skip breaks weekly streak even when target_count is met
+        let mut weekly_target2 =
+            make_test_habit(HabitTrackingType::Boolean, HabitFrequency::Weekly, "2026-12-07");
+        weekly_target2.target_count = Some(2);
+        let logs_w_skip = vec![
+            make_completed_log("ws1", &weekly_target2, "2026-12-07", None, None),
+            make_completed_log("ws2", &weekly_target2, "2026-12-08", None, None),
+            make_status_log("ws3", &weekly_target2, "2026-12-09", HabitLogStatus::Skipped),
+        ];
+        let p_w_skip = evaluate_habit_progress(
+            &weekly_target2,
+            &logs_w_skip,
+            NaiveDate::from_ymd_opt(2026, 12, 14).unwrap(),
+            WeekStart::Monday,
+        )
+        .unwrap();
+        assert_eq!(p_w_skip.recent_periods[1].completed_count, 2);
+        assert_eq!(p_w_skip.recent_periods[1].state, HabitPeriodState::Skipped);
+        assert_eq!(p_w_skip.current_streak, 0);
+
+        // 3. Monthly: completion on rest/unscheduled date does not satisfy target; scheduled skip breaks even if target met
+        let mut monthly =
+            make_test_habit(HabitTrackingType::Boolean, HabitFrequency::Monthly, "2026-11-01");
+        monthly.weekdays = vec![RecurrenceWeekday::Mon, RecurrenceWeekday::Wed];
+        monthly.rest_days = vec![RecurrenceWeekday::Sun];
+        monthly.target_count = Some(1);
+
+        // Nov 2026: only completed on Sunday Nov 1 (rest) and Tuesday Nov 3 (unselected) -> 0/1 closed incomplete
+        // Dec 2026: open incomplete with 0/1
+        let logs_m_neutral = vec![
+            make_completed_log("mn1", &monthly, "2026-11-01", None, None),
+            make_completed_log("mn2", &monthly, "2026-11-03", None, None),
+        ];
+        let p_m_neutral = evaluate_habit_progress(
+            &monthly,
+            &logs_m_neutral,
+            NaiveDate::from_ymd_opt(2026, 12, 5).unwrap(),
+            WeekStart::Monday,
+        )
+        .unwrap();
+        assert_eq!(p_m_neutral.recent_periods[1].completed_count, 0);
+        assert_eq!(p_m_neutral.recent_periods[1].state, HabitPeriodState::Incomplete);
+        assert_eq!(p_m_neutral.current_period.state, HabitPeriodState::Incomplete);
+        assert_eq!(p_m_neutral.current_streak, 0);
+
+        // Scheduled skip in Nov (Nov 4 is Wednesday) breaks monthly streak even though Nov 2 (Monday) met target 1
+        let logs_m_skip = vec![
+            make_completed_log("ms1", &monthly, "2026-11-02", None, None),
+            make_status_log("ms2", &monthly, "2026-11-04", HabitLogStatus::Skipped),
+        ];
+        let p_m_skip = evaluate_habit_progress(
+            &monthly,
+            &logs_m_skip,
+            NaiveDate::from_ymd_opt(2026, 12, 5).unwrap(),
+            WeekStart::Monday,
+        )
+        .unwrap();
+        assert_eq!(p_m_skip.recent_periods[1].completed_count, 1);
+        assert_eq!(p_m_skip.recent_periods[1].state, HabitPeriodState::Skipped);
+        assert_eq!(p_m_skip.current_streak, 0);
+    }
+
+    #[test]
+    fn numeric_no_threshold_fallback_accepts_positive_values_at_or_below_epsilon() {
+        let num = make_test_habit(HabitTrackingType::Numeric, HabitFrequency::Daily, "2026-12-10");
+        let logs = vec![make_completed_log(
+            "tiny",
+            &num,
+            "2026-12-10",
+            Some(1e-10),
+            None,
+        )];
+        let p = evaluate_habit_progress(
+            &num,
+            &logs,
+            NaiveDate::from_ymd_opt(2026, 12, 10).unwrap(),
+            WeekStart::Monday,
+        )
+        .unwrap();
+        assert_eq!(p.current_streak, 1);
+        assert_eq!(p.current_period.state, HabitPeriodState::Completed);
+        assert!(p.current_period.today_qualified);
     }
 }

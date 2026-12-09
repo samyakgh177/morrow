@@ -40,6 +40,7 @@ interface UiState {
   calendarTaskModal: CalendarTaskModalState | null;
   habitModal: HabitModalState | null;
   habitLogModal: HabitLogModalState | null;
+  habitDetailId: string | null;
   rolloverRunning: boolean;
   rolloverError: string | null;
   setActiveRoute: (route: NavRouteId) => void;
@@ -62,6 +63,8 @@ interface UiState {
   closeHabitModal: () => void;
   openHabitLogModal: (modal: HabitLogModalState) => void;
   closeHabitLogModal: () => void;
+  openHabitDetail: (habitId: string) => void;
+  closeHabitDetail: () => void;
   setRolloverStatus: (status: { isRunning: boolean; error: string | null }) => void;
 }
 
@@ -76,7 +79,8 @@ function hasOtherModalOpen(
     | "calendarEventModal"
     | "calendarTaskModal"
     | "habitModal"
-    | "habitLogModal",
+    | "habitLogModal"
+    | "habitDetail",
 ): boolean {
   return (
     (except !== "quickCapture" && state.quickCaptureOpen) ||
@@ -87,7 +91,8 @@ function hasOtherModalOpen(
     (except !== "calendarEventModal" && state.calendarEventModal !== null) ||
     (except !== "calendarTaskModal" && state.calendarTaskModal !== null) ||
     (except !== "habitModal" && state.habitModal !== null) ||
-    (except !== "habitLogModal" && state.habitLogModal !== null)
+    (except !== "habitLogModal" && state.habitLogModal !== null) ||
+    (except !== "habitDetail" && state.habitDetailId !== null)
   );
 }
 
@@ -107,6 +112,7 @@ export const useUiStore = create<UiState>((set) => ({
   calendarTaskModal: null,
   habitModal: null,
   habitLogModal: null,
+  habitDetailId: null,
   rolloverRunning: false,
   rolloverError: null,
   setActiveRoute: (activeRoute) => set({ activeRoute }),
@@ -183,6 +189,14 @@ export const useUiStore = create<UiState>((set) => ({
       return { habitLogModal: modal };
     }),
   closeHabitLogModal: () => set({ habitLogModal: null }),
+  openHabitDetail: (habitId) =>
+    set((state) => {
+      if (hasOtherModalOpen(state, "habitDetail")) {
+        return state;
+      }
+      return { habitDetailId: habitId };
+    }),
+  closeHabitDetail: () => set({ habitDetailId: null }),
   setRolloverStatus: ({ isRunning, error }) =>
     set({ rolloverRunning: isRunning, rolloverError: error }),
 }));

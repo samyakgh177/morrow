@@ -5,8 +5,9 @@ use crate::domain::calendar::validate_local_date;
 use crate::domain::clock::Clock;
 use crate::domain::error::{AppError, AppResult};
 use crate::domain::habit::{
-    CreateHabitInput, Habit, HabitFilter, HabitLog, HabitLogFilter, HabitLogStatus, HabitStatus,
-    HabitTrackingType, LogHabitInput, UpdateHabitInput, UpdateHabitLogInput,
+    CreateHabitInput, Habit, HabitFilter, HabitLog, HabitLogFilter, HabitLogStatus, HabitProgress,
+    HabitStatus, HabitTrackingType, HabitWithProgress, LogHabitInput, UpdateHabitInput,
+    UpdateHabitLogInput, evaluate_habit_progress,
 };
 use crate::domain::id::IdGenerator;
 use crate::infrastructure::db::Database;
@@ -357,6 +358,49 @@ impl HabitService {
             }
 
             habit_repo::soft_delete_habit_log(tx, id, expected_version, &now_iso)
+        })
+    }
+
+    pub fn get_habit_progress(&self, habit_id: &str) -> AppResult<HabitProgress> {
+        self.db.read(|tx| {
+            let now_utc = self.clock.now_utc();
+            let settings = settings_repo::get(tx)?;
+            let logical_today = settings.clock_config()?.logical_day(now_utc);
+            let habit = habit_repo::get_habit(tx, habit_id, false)?;
+            let logs = habit_repo::list_habit_logs(
+                tx,
+                &HabitLogFilter {
+                    habit_id: habit.id.clone(),
+                    ..Default::default()
+                },
+            )?;
+            evaluate_habit_progress(&habit, &logs, logical_today, settings.week_starts_on)
+        })
+    }
+
+    pub fn list_habits_with_progress(
+        &self,
+        filter: HabitFilter,
+    ) -> AppResult<Vec<HabitWithProgress>> {
+        self.db.read(|tx| {
+            let now_utc = self.clock.now_utc();
+            let settings = settings_repo::get(tx)?;
+            let logical_today = settings.clock_config()?.logical_day(now_utc);
+            let habits = habit_repo::list_habits(tx, &filter)?;
+            let mut out = Vec::with_capacity(habits.len());
+            for habit in habits {
+                let logs = habit_repo::list_habit_logs(
+                    tx,
+                    &HabitLogFilter {
+                        habit_id: habit.id.clone(),
+                        ..Default::default()
+                    },
+                )?;
+                let progress =
+                    evaluate_habit_progress(&habit, &logs, logical_today, settings.week_starts_on)?;
+                out.push(HabitWithProgress { habit, progress });
+            }
+            Ok(out)
         })
     }
 }
