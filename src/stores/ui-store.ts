@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import type { NavRouteId } from "../app/navigation/nav-items";
-import type { Area, Goal, Habit, Project, TaskExecution } from "../lib/bindings";
+import type { Area, Goal, Habit, Plan, Project, TaskExecution } from "../lib/bindings";
 
 export interface PendingTimerSwitchTarget {
   taskId: string;
@@ -40,6 +40,10 @@ export type ProjectModalState =
   | { mode: "create"; defaultAreaId?: string | null }
   | { mode: "edit"; project: Project };
 
+export type PlanModalState =
+  | { mode: "create" }
+  | { mode: "edit"; plan: Plan };
+
 interface UiState {
   activeRoute: NavRouteId;
   sidebarCollapsed: boolean;
@@ -59,6 +63,10 @@ interface UiState {
   goalDetailId: string | null;
   projectModal: ProjectModalState | null;
   projectDetailId: string | null;
+  planModal: PlanModalState | null;
+  editingPlanId: string | null;
+  planDetailId: string | null;
+  planSessionId: string | null;
   rolloverRunning: boolean;
   rolloverError: string | null;
   setActiveRoute: (route: NavRouteId) => void;
@@ -95,6 +103,14 @@ interface UiState {
   closeProjectModal: () => void;
   openProjectDetail: (projectId: string) => void;
   closeProjectDetail: () => void;
+  openPlanModal: (modal: PlanModalState) => void;
+  closePlanModal: () => void;
+  openPlanEditor: (planId: string) => void;
+  closePlanEditor: () => void;
+  openPlanDetail: (planId: string) => void;
+  closePlanDetail: () => void;
+  openPlanSession: (sessionId: string) => void;
+  closePlanSession: () => void;
   setRolloverStatus: (status: { isRunning: boolean; error: string | null }) => void;
 }
 
@@ -116,7 +132,10 @@ function hasOtherModalOpen(
     | "goalModal"
     | "goalDetail"
     | "projectModal"
-    | "projectDetail",
+    | "projectDetail"
+    | "planModal"
+    | "planDetail"
+    | "planSession",
 ): boolean {
   return (
     (except !== "quickCapture" && state.quickCaptureOpen) ||
@@ -134,7 +153,13 @@ function hasOtherModalOpen(
     (except !== "goalModal" && state.goalModal !== null) ||
     (except !== "goalDetail" && state.goalDetailId !== null) ||
     (except !== "projectModal" && state.projectModal !== null) ||
-    (except !== "projectDetail" && state.projectDetailId !== null)
+    (except !== "projectDetail" && state.projectDetailId !== null) ||
+    (except !== "planModal" && state.planModal !== null) ||
+    (except !== "planDetail" && except !== "planSession" && state.planDetailId !== null) ||
+    (except !== "planSession" &&
+      except !== "timerSwitch" &&
+      except !== "timeLogs" &&
+      state.planSessionId !== null)
   );
 }
 
@@ -161,6 +186,10 @@ export const useUiStore = create<UiState>((set) => ({
   goalDetailId: null,
   projectModal: null,
   projectDetailId: null,
+  planModal: null,
+  editingPlanId: null,
+  planDetailId: null,
+  planSessionId: null,
   rolloverRunning: false,
   rolloverError: null,
   setActiveRoute: (activeRoute) => set({ activeRoute }),
@@ -293,6 +322,32 @@ export const useUiStore = create<UiState>((set) => ({
       return { projectDetailId: projectId };
     }),
   closeProjectDetail: () => set({ projectDetailId: null }),
+  openPlanModal: (modal) =>
+    set((state) => {
+      if (hasOtherModalOpen(state, "planModal")) {
+        return state;
+      }
+      return { planModal: modal };
+    }),
+  closePlanModal: () => set({ planModal: null }),
+  openPlanEditor: (planId) => set({ editingPlanId: planId }),
+  closePlanEditor: () => set({ editingPlanId: null }),
+  openPlanDetail: (planId) =>
+    set((state) => {
+      if (hasOtherModalOpen(state, "planDetail")) {
+        return state;
+      }
+      return { planDetailId: planId };
+    }),
+  closePlanDetail: () => set({ planDetailId: null }),
+  openPlanSession: (sessionId) =>
+    set((state) => {
+      if (hasOtherModalOpen(state, "planSession")) {
+        return state;
+      }
+      return { planSessionId: sessionId };
+    }),
+  closePlanSession: () => set({ planSessionId: null }),
   setRolloverStatus: ({ isRunning, error }) =>
     set({ rolloverRunning: isRunning, rolloverError: error }),
 }));

@@ -15,6 +15,7 @@ const MIGRATIONS: &[M<'static>] = &[
     M::up(include_str!("../../migrations/0008_inbox_fields_and_immutable_activity_events.sql")),
     M::up(include_str!("../../migrations/0009_task_events_manual_time_audit.sql")),
     M::up(include_str!("../../migrations/0010_recurrence_catchup_cursor.sql")),
+    M::up(include_str!("../../migrations/0011_plan_execution_snapshots.sql")),
 ];
 
 pub fn migrations() -> Migrations<'static> {

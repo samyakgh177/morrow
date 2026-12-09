@@ -77,6 +77,7 @@ fn migrations_validate_and_create_all_26_tables_with_seeded_settings() {
             "plan_day_sessions",
             "plan_days",
             "plan_enrollments",
+            "plan_execution_resources",
             "plan_task_resources",
             "plan_tasks",
             "plans",

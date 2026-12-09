@@ -16,6 +16,9 @@ pub enum ActivityEntityType {
     Goal,
     Milestone,
     Project,
+    Plan,
+    PlanEnrollment,
+    PlanDaySession,
 }
 
 impl ActivityEntityType {
@@ -30,6 +33,9 @@ impl ActivityEntityType {
             Self::Goal => "goal",
             Self::Milestone => "milestone",
             Self::Project => "project",
+            Self::Plan => "plan",
+            Self::PlanEnrollment => "plan_enrollment",
+            Self::PlanDaySession => "plan_day_session",
         }
     }
 
@@ -44,6 +50,9 @@ impl ActivityEntityType {
             "goal" => Ok(Self::Goal),
             "milestone" => Ok(Self::Milestone),
             "project" => Ok(Self::Project),
+            "plan" => Ok(Self::Plan),
+            "plan_enrollment" => Ok(Self::PlanEnrollment),
+            "plan_day_session" => Ok(Self::PlanDaySession),
             _ => Err(AppError::Validation(format!(
                 "Invalid activity entity type: {value}"
             ))),

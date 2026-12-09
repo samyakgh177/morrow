@@ -316,25 +316,24 @@ describe("GlobalTimerBar, TaskRow switching, TaskTimeLogsDrawer & lifecycle sync
       message: "Switched timer overlaps existing entry.",
     });
 
-    const planTask = makeTask({
-      id: "task-plan",
-      source: "plan",
-      title: "Plan Lesson 1",
-      snapshotPlanName: "Rust Plan",
+    const recurringTask = makeTask({
+      id: "task-recurring",
+      source: "recurring",
+      title: "Recurring Lesson 1",
     });
 
     const client = makeTestClient();
     render(
       <QueryClientProvider client={client}>
         <AppShell>
-          <TaskRow task={planTask} />
+          <TaskRow task={recurringTask} />
         </AppShell>
       </QueryClientProvider>,
     );
 
     await screen.findByText("Focus Task");
     const startBtn = await screen.findByRole("button", {
-      name: /start focus timer for "Plan Lesson 1"/i,
+      name: /start focus timer for "Recurring Lesson 1"/i,
     });
     startBtn.focus();
     fireEvent.click(startBtn);

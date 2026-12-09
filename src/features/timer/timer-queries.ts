@@ -26,6 +26,16 @@ export function useTaskTimeSummaryQuery(taskId: string | null) {
   });
 }
 
+async function invalidateTimerAndPlanSessions(
+  queryClient: ReturnType<typeof useQueryClient>,
+) {
+  await Promise.all([
+    queryClient.invalidateQueries({ queryKey: [...queryKeys.timer] }),
+    queryClient.invalidateQueries({ queryKey: [...queryKeys.activePlanSessions] }),
+    queryClient.invalidateQueries({ queryKey: ["plans", "sessionDetail"] }),
+  ]);
+}
+
 export function useStartTimerMutation() {
   const queryClient = useQueryClient();
   return useMutation({
@@ -37,7 +47,7 @@ export function useStartTimerMutation() {
       note?: string | null;
     }) => commands.startTimer(taskExecutionId, note),
     onSuccess: async (outcome) => {
-      await queryClient.invalidateQueries({ queryKey: [...queryKeys.timer] });
+      await invalidateTimerAndPlanSessions(queryClient);
       if (outcome.taskStatusChanged) {
         await queryClient.invalidateQueries({ queryKey: [...queryKeys.tasks] });
       }
@@ -50,7 +60,7 @@ export function useStopActiveTimerMutation() {
   return useMutation({
     mutationFn: (note: string | null = null) => commands.stopActiveTimer(note),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: [...queryKeys.timer] });
+      await invalidateTimerAndPlanSessions(queryClient);
     },
   });
 }
@@ -66,7 +76,7 @@ export function useSwitchTimerMutation() {
       noteForStopped?: string | null;
     }) => commands.switchTimer(targetTaskExecutionId, noteForStopped),
     onSuccess: async (outcome) => {
-      await queryClient.invalidateQueries({ queryKey: [...queryKeys.timer] });
+      await invalidateTimerAndPlanSessions(queryClient);
       if (outcome.taskStatusChanged) {
         await queryClient.invalidateQueries({ queryKey: [...queryKeys.tasks] });
       }
@@ -80,7 +90,7 @@ export function useCreateManualTimeLogMutation() {
     mutationFn: (input: CreateManualTimeLogInput_Deserialize) =>
       commands.createManualTimeLog(input),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: [...queryKeys.timer] });
+      await invalidateTimerAndPlanSessions(queryClient);
     },
   });
 }
@@ -91,7 +101,7 @@ export function useUpdateManualTimeLogMutation() {
     mutationFn: (input: UpdateManualTimeLogInput_Deserialize) =>
       commands.updateManualTimeLog(input),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: [...queryKeys.timer] });
+      await invalidateTimerAndPlanSessions(queryClient);
     },
   });
 }
@@ -102,7 +112,7 @@ export function useDeleteManualTimeLogMutation() {
     mutationFn: ({ id, expectedVersion }: { id: string; expectedVersion: number }) =>
       commands.deleteManualTimeLog(id, expectedVersion),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: [...queryKeys.timer] });
+      await invalidateTimerAndPlanSessions(queryClient);
     },
   });
 }

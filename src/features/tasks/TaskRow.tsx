@@ -77,13 +77,14 @@ export function TaskRow({ task, logicalToday, showDateBadge = false }: TaskRowPr
 
   const isManual = task.source === "manual";
   const isRecurring = task.source === "recurring";
+  const isPlan = task.source === "plan";
   const isDone = task.status === "done";
   const isCancelled = task.status === "cancelled";
   const isMissed = task.status === "missed";
   const isSkipped = task.status === "skipped";
   const isInProgress = task.status === "in_progress";
   const isTimerEligible =
-    task.deletedAt === null && (task.status === "todo" || task.status === "in_progress");
+    !isPlan && task.deletedAt === null && (task.status === "todo" || task.status === "in_progress");
   const isTimerActiveOnThisTask = activeTimer?.timeLog.taskExecutionId === task.id;
   const isCarriedOver =
     Boolean(task.originalDate) &&
@@ -252,19 +253,32 @@ export function TaskRow({ task, logicalToday, showDateBadge = false }: TaskRowPr
     >
       <div className="flex items-start justify-between gap-3">
         <div className="flex min-w-0 flex-1 items-start gap-3">
-          <button
-            type="button"
-            disabled={(!isManual && !isRecurring) || isBusy || isCancelled}
-            onClick={handleToggleDone}
-            aria-label={isDone ? `Reopen "${task.title}"` : `Complete "${task.title}"`}
-            className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border transition-colors ${
-              isDone
-                ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-foreground)]"
-                : "border-[var(--border-subtle)] bg-[var(--bg-canvas)] hover:border-[var(--accent)]"
-            } disabled:cursor-not-allowed disabled:opacity-50`}
-          >
-            {isDone && <Check className="h-3.5 w-3.5" />}
-          </button>
+          {isPlan ? (
+            <span
+              aria-label={`Plan task status: ${task.status}`}
+              className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border opacity-60 ${
+                isDone
+                  ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-foreground)]"
+                  : "border-[var(--border-subtle)] bg-[var(--bg-canvas)]"
+              }`}
+            >
+              {isDone && <Check className="h-3.5 w-3.5" />}
+            </span>
+          ) : (
+            <button
+              type="button"
+              disabled={(!isManual && !isRecurring) || isBusy || isCancelled}
+              onClick={handleToggleDone}
+              aria-label={isDone ? `Reopen "${task.title}"` : `Complete "${task.title}"`}
+              className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border transition-colors ${
+                isDone
+                  ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-foreground)]"
+                  : "border-[var(--border-subtle)] bg-[var(--bg-canvas)] hover:border-[var(--accent)]"
+              } disabled:cursor-not-allowed disabled:opacity-50`}
+            >
+              {isDone && <Check className="h-3.5 w-3.5" />}
+            </button>
+          )}
 
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">

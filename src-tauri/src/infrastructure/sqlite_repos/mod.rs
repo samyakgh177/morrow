@@ -4,6 +4,7 @@ pub mod habit_repo;
 pub mod inbox_repo;
 pub mod note_repo;
 pub mod organization_repo;
+pub mod plan_repo;
 pub mod recurrence_repo;
 pub mod settings_repo;
 pub mod task_event_repo;

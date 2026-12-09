@@ -5,6 +5,7 @@ import { commands, type TaskTimeLog } from "../../lib/bindings";
 import { getErrorMessage } from "../../lib/errors";
 import { queryKeys } from "../../lib/query-keys";
 import { useUiStore } from "../../stores/ui-store";
+import { usePlanSessionDetailQuery } from "../plans/plan-queries";
 import {
   addMinutesToTimeString,
   computeElapsedSeconds,
@@ -40,6 +41,11 @@ export function TaskTimeLogsDrawer() {
     queryFn: () => commands.getTask(taskId!),
     enabled: taskId !== null,
   });
+  const { data: planSessionDetail } = usePlanSessionDetailQuery(
+    task?.source === "plan" ? (task.planDaySessionId ?? undefined) : undefined,
+  );
+  const isClosedPlanTask =
+    task?.source === "plan" && planSessionDetail?.session.status !== "active";
 
   const createMutation = useCreateManualTimeLogMutation();
   const updateMutation = useUpdateManualTimeLogMutation();
@@ -109,8 +115,9 @@ export function TaskTimeLogsDrawer() {
     ? computeElapsedSeconds(summary.activeTimer.startAt, nowMs)
     : null;
   const canAddManualEntry =
-    task === undefined ||
-    (task.deletedAt === null && (task.status === "todo" || task.status === "in_progress"));
+    !isClosedPlanTask &&
+    (task === undefined ||
+      (task.deletedAt === null && (task.status === "todo" || task.status === "in_progress")));
 
   const createPreview =
     entryDate && startTime && endTime
@@ -360,6 +367,11 @@ export function TaskTimeLogsDrawer() {
         </div>
 
         <div className="flex-1 space-y-5 overflow-y-auto px-5 py-4">
+          {isClosedPlanTask && (
+            <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-xs text-[var(--text-secondary)]">
+              This task belongs to a closed plan session. Historical time logs are read-only.
+            </div>
+          )}
           {canAddManualEntry && (
             <form
               onSubmit={handleCreate}
@@ -519,7 +531,7 @@ export function TaskTimeLogsDrawer() {
                         )}
                       </div>
 
-                      {isManualEntry && !isEditingThis && (
+                      {isManualEntry && !isClosedPlanTask && !isEditingThis && (
                         <div className="flex shrink-0 items-center gap-1">
                           <button
                             type="button"
@@ -543,7 +555,7 @@ export function TaskTimeLogsDrawer() {
                       )}
                     </div>
 
-                    {isManualEntry && isEditingThis && (
+                    {isManualEntry && !isClosedPlanTask && isEditingThis && (
                       <form
                         onSubmit={(e) => handleSaveEdit(e, log)}
                         className="mt-3 space-y-2.5 border-t border-[var(--border-subtle)] pt-3"

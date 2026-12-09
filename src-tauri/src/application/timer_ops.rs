@@ -10,7 +10,7 @@ use crate::domain::time_log::{
     ActiveTimerView, TaskTimeLog, TimeLogEntryType, TimerStartOutcome, compute_timer_stop_bounds,
     normalize_optional_note,
 };
-use crate::infrastructure::sqlite_repos::{task_event_repo, task_repo, time_log_repo};
+use crate::infrastructure::sqlite_repos::{plan_repo, task_event_repo, task_repo, time_log_repo};
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -59,6 +59,7 @@ pub fn start_timer_in_tx(
     }
 
     let mut task = task_repo::get(tx, task_execution_id, false)?;
+    plan_repo::ensure_plan_task_session_active(tx, &task)?;
     let transition = task.apply_timer_start_transition(&now_iso)?;
 
     if time_log_repo::has_overlap_for_timer_start(tx, &now_iso)? {

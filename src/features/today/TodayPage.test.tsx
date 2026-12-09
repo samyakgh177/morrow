@@ -94,6 +94,14 @@ vi.mock("../../lib/bindings", () => ({
     listHabitsForDate: vi.fn(),
     logHabit: vi.fn(),
     deleteHabitLog: vi.fn(),
+    listActivePlanSessions: vi.fn(),
+    getPlanSessionDetail: vi.fn(),
+    closePlanDaySession: vi.fn(),
+    setPlanTaskStatus: vi.fn(),
+    getActiveTimer: vi.fn(),
+    startTimer: vi.fn(),
+    stopActiveTimer: vi.fn(),
+    getTaskTimeSummary: vi.fn(),
   },
   events: {
     dataChanged: {
@@ -111,6 +119,8 @@ describe("TodayPage", () => {
     vi.mocked(commands.listTasks).mockResolvedValue([]);
     vi.mocked(commands.listPendingRolloverTasks).mockResolvedValue([]);
     vi.mocked(commands.listHabitsForDate).mockResolvedValue([]);
+    vi.mocked(commands.listActivePlanSessions).mockResolvedValue([]);
+    vi.mocked(commands.getActiveTimer).mockResolvedValue(null);
     vi.mocked(commands.runRollover).mockResolvedValue({
       logicalToday: "2026-05-10",
       autoRolloverEnabled: true,
@@ -818,5 +828,200 @@ describe("TodayPage", () => {
         }),
       );
     });
+  });
+
+  it("renders multiple active plan sessions (including earlier-opened) without duplicating tasks in Today groups", async () => {
+    const user = userEvent.setup();
+    const s1Task = makeTask({
+      id: "t-plan-s1",
+      source: "plan",
+      title: "Read Ownership Chapter",
+      scheduledDate: "2026-05-08",
+      originalDate: "2026-05-08",
+      planTaskId: "pt-1",
+      planDaySessionId: "sess-1",
+      snapshotPlanName: "Rust Systems",
+      snapshotDayNumber: 1,
+      snapshotPhaseTitle: "Foundations",
+    });
+    const s2Task = makeTask({
+      id: "t-plan-s2",
+      source: "plan",
+      title: "Solve Graph BFS",
+      scheduledDate: "2026-05-10",
+      originalDate: "2026-05-10",
+      planTaskId: "pt-2",
+      planDaySessionId: "sess-2",
+      snapshotPlanName: "Algorithms",
+      snapshotDayNumber: 4,
+      snapshotPhaseTitle: null,
+    });
+
+    vi.mocked(commands.listTasks).mockResolvedValue([s1Task, s2Task]);
+    vi.mocked(commands.listActivePlanSessions).mockResolvedValue([
+      {
+        session: {
+          id: "sess-1",
+          planId: "plan-1",
+          enrollmentId: "enr-1",
+          planDayId: "day-1",
+          dayNumber: 1,
+          sessionKind: "progression",
+          status: "active",
+          openedDate: "2026-05-08",
+          snapshotPlanTitle: "Rust Systems",
+          snapshotDayTitle: "Ownership",
+          snapshotPhaseTitle: "Foundations",
+          snapshotPhaseOrder: 0,
+          notes: null,
+          closedAt: null,
+          createdAt: "2026-05-08T09:00:00.000Z",
+          updatedAt: "2026-05-08T09:00:00.000Z",
+          deletedAt: null,
+          version: 1,
+        },
+        enrollment: {
+          id: "enr-1",
+          planId: "plan-1",
+          status: "active",
+          currentDayNumber: 1,
+          startedAt: "2026-05-08T09:00:00.000Z",
+          pausedAt: null,
+          completedAt: null,
+          abandonedAt: null,
+          createdAt: "2026-05-08T09:00:00.000Z",
+          updatedAt: "2026-05-08T09:00:00.000Z",
+          deletedAt: null,
+          version: 1,
+        },
+        tasks: [
+          {
+            task: s1Task,
+            resources: [],
+            totalTimeSeconds: 0,
+            hasActiveTimer: false,
+          },
+        ],
+      },
+      {
+        session: {
+          id: "sess-2",
+          planId: "plan-2",
+          enrollmentId: "enr-2",
+          planDayId: "day-4",
+          dayNumber: 4,
+          sessionKind: "progression",
+          status: "active",
+          openedDate: "2026-05-10",
+          snapshotPlanTitle: "Algorithms",
+          snapshotDayTitle: "Graphs",
+          snapshotPhaseTitle: null,
+          snapshotPhaseOrder: null,
+          notes: null,
+          closedAt: null,
+          createdAt: "2026-05-10T09:00:00.000Z",
+          updatedAt: "2026-05-10T09:00:00.000Z",
+          deletedAt: null,
+          version: 1,
+        },
+        enrollment: {
+          id: "enr-2",
+          planId: "plan-2",
+          status: "active",
+          currentDayNumber: 4,
+          startedAt: "2026-05-10T09:00:00.000Z",
+          pausedAt: null,
+          completedAt: null,
+          abandonedAt: null,
+          createdAt: "2026-05-10T09:00:00.000Z",
+          updatedAt: "2026-05-10T09:00:00.000Z",
+          deletedAt: null,
+          version: 1,
+        },
+        tasks: [
+          {
+            task: s2Task,
+            resources: [],
+            totalTimeSeconds: 0,
+            hasActiveTimer: false,
+          },
+        ],
+      },
+    ]);
+    vi.mocked(commands.setPlanTaskStatus).mockResolvedValue({
+      ...s1Task,
+      status: "done",
+      version: 2,
+    });
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <AppProviders queryClient={client} enableRolloverLifecycle={false}>
+        <TodayPage />
+      </AppProviders>,
+    );
+
+    const activeSection = await screen.findByRole("region", { name: "Active plan sessions" });
+    expect(within(activeSection).getByText("Rust Systems")).toBeInTheDocument();
+    expect(within(activeSection).getByText("Day 1 · Ownership")).toBeInTheDocument();
+    expect(within(activeSection).getByText("Foundations")).toBeInTheDocument();
+    expect(within(activeSection).getByText("Opened 2026-05-08 · 0/1 tasks done")).toBeInTheDocument();
+    expect(within(activeSection).getByText("Algorithms")).toBeInTheDocument();
+    expect(within(activeSection).getByText("Day 4 · Graphs")).toBeInTheDocument();
+
+    // Active session tasks must not be duplicated into ordinary Today Plan Tasks group
+    expect(screen.queryByRole("region", { name: "Plan tasks" })).not.toBeInTheDocument();
+    expect(screen.getAllByText("Read Ownership Chapter")).toHaveLength(1);
+    expect(screen.getAllByText("Solve Graph BFS")).toHaveLength(1);
+
+    await user.click(
+      within(activeSection).getByRole("button", { name: "Complete Read Ownership Chapter" }),
+    );
+    await waitFor(() => {
+      expect(commands.setPlanTaskStatus).toHaveBeenCalledWith("t-plan-s1", "done");
+    });
+    expect(commands.setTaskStatus).not.toHaveBeenCalled();
+  });
+
+  it("renders unfinished tasks from closed plan sessions on Today as read-only without timer or completion controls", async () => {
+    const closedPlanTask = makeTask({
+      id: "t-plan-closed",
+      source: "plan",
+      title: "Unfinished Historical Plan Task",
+      status: "todo",
+      scheduledDate: "2026-05-10",
+      originalDate: "2026-05-10",
+      planTaskId: "pt-closed",
+      planDaySessionId: "sess-closed",
+      snapshotPlanName: "Rust Systems",
+      snapshotDayNumber: 2,
+    });
+    vi.mocked(commands.listTasks).mockResolvedValue([closedPlanTask]);
+    vi.mocked(commands.listActivePlanSessions).mockResolvedValue([]);
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <AppProviders queryClient={client} enableRolloverLifecycle={false}>
+        <TodayPage />
+      </AppProviders>,
+    );
+
+    const planSection = await screen.findByRole("region", { name: "Plan tasks" });
+    expect(within(planSection).getByText("Unfinished Historical Plan Task")).toBeInTheDocument();
+    expect(
+      within(planSection).queryByRole("button", {
+        name: /Complete "Unfinished Historical Plan Task"/i,
+      }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(planSection).queryByRole("button", {
+        name: /Start focus timer for "Unfinished Historical Plan Task"/i,
+      }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(planSection).getByRole("button", {
+        name: 'Time logs for "Unfinished Historical Plan Task"',
+      }),
+    ).toBeInTheDocument();
   });
 });

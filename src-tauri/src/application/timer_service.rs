@@ -15,7 +15,7 @@ use crate::domain::time_log::{
 };
 use crate::infrastructure::db::Database;
 use crate::infrastructure::sqlite_repos::{
-    settings_repo, task_event_repo, task_repo, time_log_repo,
+    plan_repo, settings_repo, task_event_repo, task_repo, time_log_repo,
 };
 
 #[derive(Serialize)]
@@ -146,7 +146,10 @@ impl TimerService {
         })
     }
 
-    pub fn create_manual_time_log(&self, input: CreateManualTimeLogInput) -> AppResult<TaskTimeLog> {
+    pub fn create_manual_time_log(
+        &self,
+        input: CreateManualTimeLogInput,
+    ) -> AppResult<TaskTimeLog> {
         self.db.transaction(|tx| {
             let now_utc = self.clock.now_utc();
             let now_ms =
@@ -161,6 +164,7 @@ impl TimerService {
 
             let task = task_repo::get(tx, &input.task_execution_id, false)?;
             task.ensure_timer_eligible()?;
+            plan_repo::ensure_plan_task_session_active(tx, &task)?;
 
             let validated = validate_manual_interval(&input.start_at, &input.end_at, now_ms)?;
             if time_log_repo::has_overlap_for_closed_interval(
@@ -216,7 +220,10 @@ impl TimerService {
         })
     }
 
-    pub fn update_manual_time_log(&self, input: UpdateManualTimeLogInput) -> AppResult<TaskTimeLog> {
+    pub fn update_manual_time_log(
+        &self,
+        input: UpdateManualTimeLogInput,
+    ) -> AppResult<TaskTimeLog> {
         self.db.transaction(|tx| {
             let now_utc = self.clock.now_utc();
             let now_ms =
@@ -240,10 +247,10 @@ impl TimerService {
                     "Manual time entry was modified concurrently.".into(),
                 ));
             }
+            let task = task_repo::get(tx, &existing.task_execution_id, false)?;
+            plan_repo::ensure_plan_task_session_active(tx, &task)?;
 
-            let raw_start = input
-                .start_at
-                .unwrap_or_else(|| existing.start_at.clone());
+            let raw_start = input.start_at.unwrap_or_else(|| existing.start_at.clone());
             let raw_end = input
                 .end_at
                 .unwrap_or_else(|| existing.end_at.clone().unwrap_or_default());
@@ -325,6 +332,8 @@ impl TimerService {
                     "Only manual time entries can be deleted.".into(),
                 ));
             }
+            let task = task_repo::get(tx, &existing.task_execution_id, false)?;
+            plan_repo::ensure_plan_task_session_active(tx, &task)?;
 
             time_log_repo::soft_delete_manual(tx, id, expected_version, &now_iso)?;
 

@@ -3,6 +3,7 @@ pub mod habit_service;
 pub mod inbox_service;
 pub mod note_service;
 pub mod organization_service;
+pub mod plan_service;
 pub mod recurrence_service;
 pub mod rollover_service;
 pub mod settings_service;

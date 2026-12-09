@@ -7,6 +7,7 @@ pub mod id;
 pub mod inbox;
 pub mod note;
 pub mod organization;
+pub mod plan;
 pub mod recurrence;
 pub mod rollover;
 pub mod settings;

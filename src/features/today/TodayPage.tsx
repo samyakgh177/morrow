@@ -6,6 +6,9 @@ import { getErrorMessage } from "../../lib/errors";
 import { queryKeys } from "../../lib/query-keys";
 import { PendingMissedPanel } from "../recurrence/PendingMissedPanel";
 import { TodayHabitsSection } from "../habits/TodayHabitsSection";
+import { ActivePlanSessionsSection } from "../plans/ActivePlanSessionsSection";
+import { PlanSessionDrawer } from "../plans/PlanSessionDrawer";
+import { useActivePlanSessionsQuery } from "../plans/plan-queries";
 import { usePendingMissedPromptsQuery } from "../recurrence/recurrence-queries";
 import { useManualRolloverTrigger } from "../rollover/useRolloverLifecycle";
 import { PendingRolloverPanel } from "../tasks/PendingRolloverPanel";
@@ -74,6 +77,7 @@ export function TodayPage() {
   } = usePendingRolloverQuery();
 
   const { data: pendingMissedPrompts = [] } = usePendingMissedPromptsQuery();
+  const { data: activePlanSessions = [] } = useActivePlanSessionsQuery();
 
   if (isTodayLoading || isTasksLoading) {
     return (
@@ -102,8 +106,12 @@ export function TodayPage() {
   const todayAll = (allTasks ?? []).filter((t) => t.scheduledDate === logicalToday);
   const visibleToday = filterVisibleTasks(todayAll, showCompleted, showCancelled);
 
+  const activeSessionIds = new Set(activePlanSessions.map((s) => s.session.id));
+
   const manualTasks = visibleToday.filter((t) => t.source === "manual");
-  const planTasks = visibleToday.filter((t) => t.source === "plan");
+  const planTasks = visibleToday.filter(
+    (t) => t.source === "plan" && !activeSessionIds.has(t.planDaySessionId ?? ""),
+  );
   const recurringTasks = visibleToday.filter((t) => t.source === "recurring");
 
   const timedManualTasks = [...manualTasks]
@@ -175,10 +183,12 @@ export function TodayPage() {
               Add a manual task above, or check Upcoming to schedule work from your backlog.
             </p>
           </div>
+          <ActivePlanSessionsSection />
           <TodayHabitsSection logicalToday={logicalToday} />
         </div>
       ) : todayLayout === "grouped_by_plan" ? (
         <div className="space-y-6">
+          <ActivePlanSessionsSection />
           <TodayHabitsSection logicalToday={logicalToday} />
           {planGroups.length > 0 && (
             <section aria-label="Plan tasks" className="space-y-3">
@@ -226,6 +236,7 @@ export function TodayPage() {
         </div>
       ) : (
         <div className="space-y-6">
+          <ActivePlanSessionsSection />
           <TodayHabitsSection logicalToday={logicalToday} />
           {timedManualTasks.length > 0 && (
             <section aria-label="Scheduled timeline" className="space-y-2">
@@ -280,6 +291,7 @@ export function TodayPage() {
           )}
         </div>
       )}
+      <PlanSessionDrawer />
     </section>
   );
 }

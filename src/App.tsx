@@ -9,6 +9,7 @@ import { AreasPage } from "./features/organization/AreasPage";
 import { GoalsPage } from "./features/organization/GoalsPage";
 import { ProjectsPage } from "./features/organization/ProjectsPage";
 import { ModulePlaceholder } from "./features/placeholder/ModulePlaceholder";
+import { PlansPage } from "./features/plans/PlansPage";
 import { RecurringPage } from "./features/recurrence/RecurringPage";
 import { SettingsPage } from "./features/settings/SettingsPage";
 import { TodayPage } from "./features/today/TodayPage";
@@ -44,6 +45,9 @@ function ActiveScreen() {
   }
   if (activeRoute === "areas") {
     return <AreasPage />;
+  }
+  if (activeRoute === "plans") {
+    return <PlansPage />;
   }
   if (activeRoute === "notes") {
     return <NotesPage />;

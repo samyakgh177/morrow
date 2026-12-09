@@ -137,9 +137,9 @@ fn migration_0010_adds_catchup_cursor_and_preserves_existing_rules() {
     )
     .unwrap();
 
-    migrations().to_latest(&mut conn).expect("migrate to 10");
+    migrations().to_latest(&mut conn).expect("migrate to latest");
     let uv: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
-    assert_eq!(uv, 10);
+    assert!(uv >= 10);
 
     let cursor: Option<String> = conn
         .query_row(

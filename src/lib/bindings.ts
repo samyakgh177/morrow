@@ -119,6 +119,43 @@ export const commands = {
 	linkGoalProject: (goalId: string, projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<GoalWithDetails_Serialize>("link_goal_project", { goalId, projectId }, options),
 	unlinkGoalProject: (goalId: string, projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<GoalWithDetails_Serialize>("unlink_goal_project", { goalId, projectId }, options),
 	listOrganizationActivity: (entityType: ActivityEntityType, entityId: string, options?: InvokeOptions) => __TAURI_INVOKE<ActivityEvent_Serialize[]>("list_organization_activity", { entityType, entityId }, options),
+	createPlan: (input: CreatePlanInput_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Plan_Serialize>("create_plan", { input }, options),
+	getPlanWithCurriculum: (planId: string, includeDeleted: boolean | null, options?: InvokeOptions) => __TAURI_INVOKE<PlanWithCurriculum_Serialize>("get_plan_with_curriculum", { planId, includeDeleted }, options),
+	listPlans: (filter: PlanFilter_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Plan_Serialize[]>("list_plans", { filter }, options),
+	updatePlan: (input: UpdatePlanInput_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Plan_Serialize>("update_plan", { input }, options),
+	deletePlan: (id: string, expectedVersion: number, options?: InvokeOptions) => __TAURI_INVOKE<Plan_Serialize>("delete_plan", { id, expectedVersion }, options),
+	restorePlan: (id: string, expectedVersion: number, options?: InvokeOptions) => __TAURI_INVOKE<Plan_Serialize>("restore_plan", { id, expectedVersion }, options),
+	createPlanDay: (input: CreatePlanDayInput_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<PlanDay_Serialize>("create_plan_day", { input }, options),
+	updatePlanDay: (input: UpdatePlanDayInput_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<PlanDay_Serialize>("update_plan_day", { input }, options),
+	deletePlanDay: (id: string, expectedVersion: number, options?: InvokeOptions) => __TAURI_INVOKE<PlanDay_Serialize>("delete_plan_day", { id, expectedVersion }, options),
+	restorePlanDay: (id: string, expectedVersion: number, options?: InvokeOptions) => __TAURI_INVOKE<PlanDay_Serialize>("restore_plan_day", { id, expectedVersion }, options),
+	reorderPlanDays: (input: ReorderPlanDaysInput, options?: InvokeOptions) => __TAURI_INVOKE<PlanDay_Serialize[]>("reorder_plan_days", { input }, options),
+	createPlanTask: (input: CreatePlanTaskInput_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<PlanTask_Serialize>("create_plan_task", { input }, options),
+	updatePlanTask: (input: UpdatePlanTaskInput_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<PlanTask_Serialize>("update_plan_task", { input }, options),
+	deletePlanTask: (id: string, expectedVersion: number, options?: InvokeOptions) => __TAURI_INVOKE<PlanTask_Serialize>("delete_plan_task", { id, expectedVersion }, options),
+	restorePlanTask: (id: string, expectedVersion: number, options?: InvokeOptions) => __TAURI_INVOKE<PlanTask_Serialize>("restore_plan_task", { id, expectedVersion }, options),
+	reorderPlanTasks: (input: ReorderPlanTasksInput, options?: InvokeOptions) => __TAURI_INVOKE<PlanTask_Serialize[]>("reorder_plan_tasks", { input }, options),
+	createPlanTaskResource: (input: CreatePlanTaskResourceInput_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<PlanTaskResource_Serialize>("create_plan_task_resource", { input }, options),
+	updatePlanTaskResource: (input: UpdatePlanTaskResourceInput_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<PlanTaskResource_Serialize>("update_plan_task_resource", { input }, options),
+	deletePlanTaskResource: (id: string, expectedVersion: number, options?: InvokeOptions) => __TAURI_INVOKE<PlanTaskResource_Serialize>("delete_plan_task_resource", { id, expectedVersion }, options),
+	restorePlanTaskResource: (id: string, expectedVersion: number, options?: InvokeOptions) => __TAURI_INVOKE<PlanTaskResource_Serialize>("restore_plan_task_resource", { id, expectedVersion }, options),
+	reorderPlanTaskResources: (input: ReorderPlanTaskResourcesInput, options?: InvokeOptions) => __TAURI_INVOKE<PlanTaskResource_Serialize[]>("reorder_plan_task_resources", { input }, options),
+	listPlanActivity: (planId: string, options?: InvokeOptions) => __TAURI_INVOKE<ActivityEvent_Serialize[]>("list_plan_activity", { planId }, options),
+	enrollInPlan: (planId: string, options?: InvokeOptions) => __TAURI_INVOKE<PlanEnrollment_Serialize>("enroll_in_plan", { planId }, options),
+	pauseEnrollment: (enrollmentId: string, expectedVersion: number, options?: InvokeOptions) => __TAURI_INVOKE<PlanEnrollment_Serialize>("pause_enrollment", { enrollmentId, expectedVersion }, options),
+	resumeEnrollment: (enrollmentId: string, expectedVersion: number, options?: InvokeOptions) => __TAURI_INVOKE<PlanEnrollment_Serialize>("resume_enrollment", { enrollmentId, expectedVersion }, options),
+	completeEnrollment: (enrollmentId: string, expectedVersion: number, options?: InvokeOptions) => __TAURI_INVOKE<PlanEnrollment_Serialize>("complete_enrollment", { enrollmentId, expectedVersion }, options),
+	abandonEnrollment: (enrollmentId: string, expectedVersion: number, options?: InvokeOptions) => __TAURI_INVOKE<PlanEnrollment_Serialize>("abandon_enrollment", { enrollmentId, expectedVersion }, options),
+	startPlanDaySession: (enrollmentId: string, expectedVersion: number, options?: InvokeOptions) => __TAURI_INVOKE<PlanSessionDetail_Serialize>("start_plan_day_session", { enrollmentId, expectedVersion }, options),
+	jumpToPlanDay: (input: JumpToPlanDayInput, options?: InvokeOptions) => __TAURI_INVOKE<PlanSessionDetail_Serialize>("jump_to_plan_day", { input }, options),
+	revisitPlanDay: (input: RevisitPlanDayInput, options?: InvokeOptions) => __TAURI_INVOKE<PlanSessionDetail_Serialize>("revisit_plan_day", { input }, options),
+	repeatCurrentDay: (enrollmentId: string, expectedVersion: number, options?: InvokeOptions) => __TAURI_INVOKE<PlanSessionDetail_Serialize>("repeat_current_day", { enrollmentId, expectedVersion }, options),
+	closePlanDaySession: (input: ClosePlanDaySessionInput_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<PlanSessionDetail_Serialize>("close_plan_day_session", { input }, options),
+	listActivePlanSessions: (options?: InvokeOptions) => __TAURI_INVOKE<PlanSessionDetail_Serialize[]>("list_active_plan_sessions", undefined, options),
+	listPlanEnrollments: (planId: string | null, options?: InvokeOptions) => __TAURI_INVOKE<PlanEnrollmentSummary_Serialize[]>("list_plan_enrollments", { planId }, options),
+	listEnrollmentSessions: (enrollmentId: string, options?: InvokeOptions) => __TAURI_INVOKE<PlanDaySession_Serialize[]>("list_enrollment_sessions", { enrollmentId }, options),
+	getPlanSessionDetail: (sessionId: string, options?: InvokeOptions) => __TAURI_INVOKE<PlanSessionDetail_Serialize>("get_plan_session_detail", { sessionId }, options),
+	setPlanTaskStatus: (taskId: string, status: TaskStatus, options?: InvokeOptions) => __TAURI_INVOKE<TaskExecution_Serialize>("set_plan_task_status", { taskId, status }, options),
 };
 
 /** Events */
@@ -187,7 +224,7 @@ export type ActiveTimerView_Serialize = {
 };
 
 /**  Supported entity categories recorded in `activity_events`. */
-export type ActivityEntityType = "inbox_item" | "note" | "calendar_event" | "habit" | "recurring_task" | "area" | "goal" | "milestone" | "project";
+export type ActivityEntityType = "inbox_item" | "note" | "calendar_event" | "habit" | "recurring_task" | "area" | "goal" | "milestone" | "project" | "plan" | "plan_enrollment" | "plan_day_session";
 
 /**  Immutable cross-domain audit event record mapped to `activity_events`. */
 export type ActivityEvent = ActivityEvent_Serialize | ActivityEvent_Deserialize;
@@ -355,6 +392,22 @@ export type CalendarRangeQuery_Serialize = {
 };
 
 export type CalendarView = "day" | "week" | "month";
+
+export type ClosePlanDaySessionInput = ClosePlanDaySessionInput_Serialize | ClosePlanDaySessionInput_Deserialize;
+
+export type ClosePlanDaySessionInput_Deserialize = {
+	sessionId: string,
+	expectedVersion: number,
+	cancelUnfinished: boolean,
+	notes?: string | null,
+};
+
+export type ClosePlanDaySessionInput_Serialize = {
+	sessionId: string,
+	expectedVersion: number,
+	cancelUnfinished: boolean,
+	notes: string | null,
+};
 
 /**  Input for converting an unprocessed Inbox item into a Markdown note. */
 export type ConvertInboxToNoteInput = ConvertInboxToNoteInput_Serialize | ConvertInboxToNoteInput_Deserialize;
@@ -607,6 +660,92 @@ export type CreateNoteInput_Serialize = {
 	inboxItemId: string | null,
 };
 
+export type CreatePlanDayInput = CreatePlanDayInput_Serialize | CreatePlanDayInput_Deserialize;
+
+export type CreatePlanDayInput_Deserialize = {
+	planId: string,
+	dayNumber?: number | null,
+	title: string,
+	description?: string | null,
+	phaseTitle?: string | null,
+	phaseOrder?: number | null,
+};
+
+export type CreatePlanDayInput_Serialize = {
+	planId: string,
+	dayNumber: number | null,
+	title: string,
+	description: string | null,
+	phaseTitle: string | null,
+	phaseOrder: number | null,
+};
+
+export type CreatePlanInput = CreatePlanInput_Serialize | CreatePlanInput_Deserialize;
+
+export type CreatePlanInput_Deserialize = {
+	title: string,
+	description?: string | null,
+	areaId?: string | null,
+	projectId?: string | null,
+	goalId?: string | null,
+	status?: PlanStatus | null,
+};
+
+export type CreatePlanInput_Serialize = {
+	title: string,
+	description: string | null,
+	areaId: string | null,
+	projectId: string | null,
+	goalId: string | null,
+	status: PlanStatus | null,
+};
+
+export type CreatePlanTaskInput = CreatePlanTaskInput_Serialize | CreatePlanTaskInput_Deserialize;
+
+export type CreatePlanTaskInput_Deserialize = {
+	planDayId: string,
+	title: string,
+	description?: string | null,
+	priority?: Priority | null,
+	plannedStart?: string | null,
+	plannedEnd?: string | null,
+	estimatedMinutes?: number | null,
+	notes?: string | null,
+	sortOrder?: number | null,
+};
+
+export type CreatePlanTaskInput_Serialize = {
+	planDayId: string,
+	title: string,
+	description: string | null,
+	priority: Priority | null,
+	plannedStart: string | null,
+	plannedEnd: string | null,
+	estimatedMinutes: number | null,
+	notes: string | null,
+	sortOrder: number | null,
+};
+
+export type CreatePlanTaskResourceInput = CreatePlanTaskResourceInput_Serialize | CreatePlanTaskResourceInput_Deserialize;
+
+export type CreatePlanTaskResourceInput_Deserialize = {
+	planTaskId: string,
+	title: string,
+	url: string,
+	resourceType?: PlanResourceType | null,
+	notes?: string | null,
+	sortOrder?: number | null,
+};
+
+export type CreatePlanTaskResourceInput_Serialize = {
+	planTaskId: string,
+	title: string,
+	url: string,
+	resourceType: PlanResourceType | null,
+	notes: string | null,
+	sortOrder: number | null,
+};
+
 export type CreateProjectInput = CreateProjectInput_Serialize | CreateProjectInput_Deserialize;
 
 export type CreateProjectInput_Deserialize = {
@@ -755,6 +894,8 @@ export type DataChanged = {
 };
 
 export type DataDomain = "tasks" | "recurrence" | "habits" | "calendar" | "inbox" | "notes" | "areas" | "goals" | "milestones" | "projects" | "plans" | "timer" | "history" | "settings";
+
+export type EnrollmentStatus = "active" | "paused" | "completed" | "abandoned";
 
 /**
  *  Machine-readable error codes exposed over Tauri IPC.
@@ -1139,6 +1280,12 @@ export type InboxToTaskResult_Serialize = {
 	task: TaskExecution_Serialize,
 };
 
+export type JumpToPlanDayInput = {
+	enrollmentId: string,
+	expectedVersion: number,
+	targetDayNumber: number,
+};
+
 export type LogHabitInput = LogHabitInput_Serialize | LogHabitInput_Deserialize;
 
 export type LogHabitInput_Deserialize = {
@@ -1266,6 +1413,357 @@ export type OccurrenceStatusOutcome_Deserialize = {
 export type OccurrenceStatusOutcome_Serialize = {
 	occurrence: TaskExecution_Serialize,
 	stoppedActiveTimer: boolean,
+};
+
+/**  Structured learning plan entity mapped to `plans`. */
+export type Plan = Plan_Serialize | Plan_Deserialize;
+
+/**  Ordered curriculum day entity mapped to `plan_days`. */
+export type PlanDay = PlanDay_Serialize | PlanDay_Deserialize;
+
+/**  Plan-day execution session entity mapped to `plan_day_sessions`. */
+export type PlanDaySession = PlanDaySession_Serialize | PlanDaySession_Deserialize;
+
+/**  Plan-day execution session entity mapped to `plan_day_sessions`. */
+export type PlanDaySession_Deserialize = {
+	id: string,
+	planId: string,
+	enrollmentId: string,
+	planDayId: string,
+	dayNumber: number,
+	status: SessionStatus,
+	sessionKind: SessionKind,
+	openedDate: string,
+	closedAt?: string | null,
+	notes?: string | null,
+	snapshotPlanTitle?: string | null,
+	snapshotDayTitle?: string | null,
+	snapshotPhaseTitle?: string | null,
+	snapshotPhaseOrder?: number | null,
+	createdAt: string,
+	updatedAt: string,
+	deletedAt?: string | null,
+	version: number,
+};
+
+/**  Plan-day execution session entity mapped to `plan_day_sessions`. */
+export type PlanDaySession_Serialize = {
+	id: string,
+	planId: string,
+	enrollmentId: string,
+	planDayId: string,
+	dayNumber: number,
+	status: SessionStatus,
+	sessionKind: SessionKind,
+	openedDate: string,
+	closedAt: string | null,
+	notes: string | null,
+	snapshotPlanTitle: string | null,
+	snapshotDayTitle: string | null,
+	snapshotPhaseTitle: string | null,
+	snapshotPhaseOrder: number | null,
+	createdAt: string,
+	updatedAt: string,
+	deletedAt: string | null,
+	version: number,
+};
+
+export type PlanDayWithTasks = PlanDayWithTasks_Serialize | PlanDayWithTasks_Deserialize;
+
+export type PlanDayWithTasks_Deserialize = {
+	day: PlanDay_Deserialize,
+	tasks: PlanTaskWithResources_Deserialize[],
+};
+
+export type PlanDayWithTasks_Serialize = {
+	day: PlanDay_Serialize,
+	tasks: PlanTaskWithResources_Serialize[],
+};
+
+/**  Ordered curriculum day entity mapped to `plan_days`. */
+export type PlanDay_Deserialize = {
+	id: string,
+	planId: string,
+	dayNumber: number,
+	title: string,
+	description?: string | null,
+	phaseTitle?: string | null,
+	phaseOrder: number,
+	createdAt: string,
+	updatedAt: string,
+	deletedAt?: string | null,
+	version: number,
+};
+
+/**  Ordered curriculum day entity mapped to `plan_days`. */
+export type PlanDay_Serialize = {
+	id: string,
+	planId: string,
+	dayNumber: number,
+	title: string,
+	description: string | null,
+	phaseTitle: string | null,
+	phaseOrder: number,
+	createdAt: string,
+	updatedAt: string,
+	deletedAt: string | null,
+	version: number,
+};
+
+/**  Plan enrollment entity mapped to `plan_enrollments`. */
+export type PlanEnrollment = PlanEnrollment_Serialize | PlanEnrollment_Deserialize;
+
+export type PlanEnrollmentSummary = PlanEnrollmentSummary_Serialize | PlanEnrollmentSummary_Deserialize;
+
+export type PlanEnrollmentSummary_Deserialize = {
+	enrollment: PlanEnrollment_Deserialize,
+	planTitle: string,
+	planStatus: PlanStatus,
+	totalDays: number,
+	activeSession?: PlanDaySession_Deserialize | null,
+};
+
+export type PlanEnrollmentSummary_Serialize = {
+	enrollment: PlanEnrollment_Serialize,
+	planTitle: string,
+	planStatus: PlanStatus,
+	totalDays: number,
+	activeSession: PlanDaySession_Serialize | null,
+};
+
+/**  Plan enrollment entity mapped to `plan_enrollments`. */
+export type PlanEnrollment_Deserialize = {
+	id: string,
+	planId: string,
+	status: EnrollmentStatus,
+	currentDayNumber: number,
+	startedAt: string,
+	pausedAt?: string | null,
+	completedAt?: string | null,
+	abandonedAt?: string | null,
+	createdAt: string,
+	updatedAt: string,
+	deletedAt?: string | null,
+	version: number,
+};
+
+/**  Plan enrollment entity mapped to `plan_enrollments`. */
+export type PlanEnrollment_Serialize = {
+	id: string,
+	planId: string,
+	status: EnrollmentStatus,
+	currentDayNumber: number,
+	startedAt: string,
+	pausedAt: string | null,
+	completedAt: string | null,
+	abandonedAt: string | null,
+	createdAt: string,
+	updatedAt: string,
+	deletedAt: string | null,
+	version: number,
+};
+
+/**  Immutable learning resource snapshot mapped to `plan_execution_resources`. */
+export type PlanExecutionResource = PlanExecutionResource_Serialize | PlanExecutionResource_Deserialize;
+
+/**  Immutable learning resource snapshot mapped to `plan_execution_resources`. */
+export type PlanExecutionResource_Deserialize = {
+	id: string,
+	taskExecutionId: string,
+	sourceResourceId?: string | null,
+	title: string,
+	url: string,
+	resourceType: PlanResourceType,
+	notes?: string | null,
+	sortOrder: number,
+	createdAt: string,
+};
+
+/**  Immutable learning resource snapshot mapped to `plan_execution_resources`. */
+export type PlanExecutionResource_Serialize = {
+	id: string,
+	taskExecutionId: string,
+	sourceResourceId: string | null,
+	title: string,
+	url: string,
+	resourceType: PlanResourceType,
+	notes: string | null,
+	sortOrder: number,
+	createdAt: string,
+};
+
+export type PlanFilter = PlanFilter_Serialize | PlanFilter_Deserialize;
+
+export type PlanFilter_Deserialize = {
+	status?: PlanStatus | null,
+	areaId?: string | null,
+	includeDeleted?: boolean | null,
+};
+
+export type PlanFilter_Serialize = {
+	status: PlanStatus | null,
+	areaId: string | null,
+	includeDeleted: boolean | null,
+};
+
+export type PlanResourceType = "link" | "video" | "article" | "doc" | "book" | "exercise" | "other";
+
+export type PlanSessionDetail = PlanSessionDetail_Serialize | PlanSessionDetail_Deserialize;
+
+export type PlanSessionDetail_Deserialize = {
+	session: PlanDaySession_Deserialize,
+	enrollment: PlanEnrollment_Deserialize,
+	tasks: PlanTaskExecutionDetail_Deserialize[],
+};
+
+export type PlanSessionDetail_Serialize = {
+	session: PlanDaySession_Serialize,
+	enrollment: PlanEnrollment_Serialize,
+	tasks: PlanTaskExecutionDetail_Serialize[],
+};
+
+export type PlanStatus = "draft" | "ready" | "archived";
+
+/**  Curriculum task template entity mapped to `plan_tasks`. */
+export type PlanTask = PlanTask_Serialize | PlanTask_Deserialize;
+
+export type PlanTaskExecutionDetail = PlanTaskExecutionDetail_Serialize | PlanTaskExecutionDetail_Deserialize;
+
+export type PlanTaskExecutionDetail_Deserialize = {
+	task: TaskExecution_Deserialize,
+	resources: PlanExecutionResource_Deserialize[],
+	totalTimeSeconds: number,
+	hasActiveTimer: boolean,
+};
+
+export type PlanTaskExecutionDetail_Serialize = {
+	task: TaskExecution_Serialize,
+	resources: PlanExecutionResource_Serialize[],
+	totalTimeSeconds: number,
+	hasActiveTimer: boolean,
+};
+
+/**  Learning resource attached to a plan task mapped to `plan_task_resources`. */
+export type PlanTaskResource = PlanTaskResource_Serialize | PlanTaskResource_Deserialize;
+
+/**  Learning resource attached to a plan task mapped to `plan_task_resources`. */
+export type PlanTaskResource_Deserialize = {
+	id: string,
+	planTaskId: string,
+	title: string,
+	url: string,
+	resourceType: PlanResourceType,
+	notes?: string | null,
+	sortOrder: number,
+	createdAt: string,
+	updatedAt: string,
+	deletedAt?: string | null,
+	version: number,
+};
+
+/**  Learning resource attached to a plan task mapped to `plan_task_resources`. */
+export type PlanTaskResource_Serialize = {
+	id: string,
+	planTaskId: string,
+	title: string,
+	url: string,
+	resourceType: PlanResourceType,
+	notes: string | null,
+	sortOrder: number,
+	createdAt: string,
+	updatedAt: string,
+	deletedAt: string | null,
+	version: number,
+};
+
+export type PlanTaskWithResources = PlanTaskWithResources_Serialize | PlanTaskWithResources_Deserialize;
+
+export type PlanTaskWithResources_Deserialize = {
+	task: PlanTask_Deserialize,
+	resources: PlanTaskResource_Deserialize[],
+};
+
+export type PlanTaskWithResources_Serialize = {
+	task: PlanTask_Serialize,
+	resources: PlanTaskResource_Serialize[],
+};
+
+/**  Curriculum task template entity mapped to `plan_tasks`. */
+export type PlanTask_Deserialize = {
+	id: string,
+	planDayId: string,
+	title: string,
+	description?: string | null,
+	priority: Priority,
+	plannedStart?: string | null,
+	plannedEnd?: string | null,
+	estimatedMinutes?: number | null,
+	notes?: string | null,
+	sortOrder: number,
+	createdAt: string,
+	updatedAt: string,
+	deletedAt?: string | null,
+	version: number,
+};
+
+/**  Curriculum task template entity mapped to `plan_tasks`. */
+export type PlanTask_Serialize = {
+	id: string,
+	planDayId: string,
+	title: string,
+	description: string | null,
+	priority: Priority,
+	plannedStart: string | null,
+	plannedEnd: string | null,
+	estimatedMinutes: number | null,
+	notes: string | null,
+	sortOrder: number,
+	createdAt: string,
+	updatedAt: string,
+	deletedAt: string | null,
+	version: number,
+};
+
+export type PlanWithCurriculum = PlanWithCurriculum_Serialize | PlanWithCurriculum_Deserialize;
+
+export type PlanWithCurriculum_Deserialize = {
+	plan: Plan_Deserialize,
+	days: PlanDayWithTasks_Deserialize[],
+};
+
+export type PlanWithCurriculum_Serialize = {
+	plan: Plan_Serialize,
+	days: PlanDayWithTasks_Serialize[],
+};
+
+/**  Structured learning plan entity mapped to `plans`. */
+export type Plan_Deserialize = {
+	id: string,
+	title: string,
+	description?: string | null,
+	areaId?: string | null,
+	projectId?: string | null,
+	goalId?: string | null,
+	status: PlanStatus,
+	createdAt: string,
+	updatedAt: string,
+	deletedAt?: string | null,
+	version: number,
+};
+
+/**  Structured learning plan entity mapped to `plans`. */
+export type Plan_Serialize = {
+	id: string,
+	title: string,
+	description: string | null,
+	areaId: string | null,
+	projectId: string | null,
+	goalId: string | null,
+	status: PlanStatus,
+	createdAt: string,
+	updatedAt: string,
+	deletedAt: string | null,
+	version: number,
 };
 
 export type Priority = "low" | "medium" | "high" | "urgent";
@@ -1455,6 +1953,21 @@ export type RecurringTask_Serialize = {
 	version: number,
 };
 
+export type ReorderPlanDaysInput = {
+	planId: string,
+	orderedDayIds: string[],
+};
+
+export type ReorderPlanTaskResourcesInput = {
+	planTaskId: string,
+	orderedResourceIds: string[],
+};
+
+export type ReorderPlanTasksInput = {
+	planDayId: string,
+	orderedTaskIds: string[],
+};
+
 /**  Input for rescheduling a manual task's date and/or planned times. */
 export type RescheduleTaskInput = RescheduleTaskInput_Serialize | RescheduleTaskInput_Deserialize;
 
@@ -1472,6 +1985,12 @@ export type RescheduleTaskInput_Serialize = {
 	scheduledDate: string | null,
 	plannedStart: string | null,
 	plannedEnd: string | null,
+};
+
+export type RevisitPlanDayInput = {
+	enrollmentId: string,
+	expectedVersion: number,
+	targetDayNumber: number,
 };
 
 export type RolloverPolicy = "carry_forward" | "ask" | "never";
@@ -1494,6 +2013,10 @@ export type RolloverSummary_Serialize = {
 	carriedOver: TaskExecution_Serialize[],
 	pendingAsks: TaskExecution_Serialize[],
 };
+
+export type SessionKind = "progression" | "revisit";
+
+export type SessionStatus = "active" | "closed";
 
 /**  Outcome of atomically switching the active timer to a different task. */
 export type SwitchTimerOutcome = SwitchTimerOutcome_Serialize | SwitchTimerOutcome_Deserialize;
@@ -1974,6 +2497,102 @@ export type UpdateNoteInput_Serialize = {
 	areaId: string | null,
 	projectId: string | null,
 	goalId: string | null,
+};
+
+export type UpdatePlanDayInput = UpdatePlanDayInput_Serialize | UpdatePlanDayInput_Deserialize;
+
+export type UpdatePlanDayInput_Deserialize = {
+	id: string,
+	expectedVersion: number,
+	dayNumber?: number | null,
+	title?: string | null,
+	description?: string | null,
+	phaseTitle?: string | null,
+	phaseOrder?: number | null,
+};
+
+export type UpdatePlanDayInput_Serialize = {
+	id: string,
+	expectedVersion: number,
+	dayNumber: number | null,
+	title: string | null,
+	description: string | null,
+	phaseTitle: string | null,
+	phaseOrder: number | null,
+};
+
+export type UpdatePlanInput = UpdatePlanInput_Serialize | UpdatePlanInput_Deserialize;
+
+export type UpdatePlanInput_Deserialize = {
+	id: string,
+	expectedVersion: number,
+	title?: string | null,
+	description?: string | null,
+	areaId?: string | null,
+	projectId?: string | null,
+	goalId?: string | null,
+	status?: PlanStatus | null,
+};
+
+export type UpdatePlanInput_Serialize = {
+	id: string,
+	expectedVersion: number,
+	title: string | null,
+	description: string | null,
+	areaId: string | null,
+	projectId: string | null,
+	goalId: string | null,
+	status: PlanStatus | null,
+};
+
+export type UpdatePlanTaskInput = UpdatePlanTaskInput_Serialize | UpdatePlanTaskInput_Deserialize;
+
+export type UpdatePlanTaskInput_Deserialize = {
+	id: string,
+	expectedVersion: number,
+	title?: string | null,
+	description?: string | null,
+	priority?: Priority | null,
+	plannedStart?: string | null,
+	plannedEnd?: string | null,
+	estimatedMinutes?: number | null,
+	notes?: string | null,
+	sortOrder?: number | null,
+};
+
+export type UpdatePlanTaskInput_Serialize = {
+	id: string,
+	expectedVersion: number,
+	title: string | null,
+	description: string | null,
+	priority: Priority | null,
+	plannedStart: string | null,
+	plannedEnd: string | null,
+	estimatedMinutes: number | null,
+	notes: string | null,
+	sortOrder: number | null,
+};
+
+export type UpdatePlanTaskResourceInput = UpdatePlanTaskResourceInput_Serialize | UpdatePlanTaskResourceInput_Deserialize;
+
+export type UpdatePlanTaskResourceInput_Deserialize = {
+	id: string,
+	expectedVersion: number,
+	title?: string | null,
+	url?: string | null,
+	resourceType?: PlanResourceType | null,
+	notes?: string | null,
+	sortOrder?: number | null,
+};
+
+export type UpdatePlanTaskResourceInput_Serialize = {
+	id: string,
+	expectedVersion: number,
+	title: string | null,
+	url: string | null,
+	resourceType: PlanResourceType | null,
+	notes: string | null,
+	sortOrder: number | null,
 };
 
 export type UpdateProjectInput = UpdateProjectInput_Serialize | UpdateProjectInput_Deserialize;
