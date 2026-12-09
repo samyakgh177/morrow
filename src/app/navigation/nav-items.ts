@@ -9,6 +9,7 @@ import {
   History,
   Inbox,
   NotebookPen,
+  Repeat,
   Settings,
   Sun,
   Target,
@@ -18,6 +19,7 @@ import {
 export type NavRouteId =
   | "today"
   | "upcoming"
+  | "recurring"
   | "calendar"
   | "inbox"
   | "notes"
@@ -57,6 +59,14 @@ export const NAV_ITEMS: readonly NavItem[] = [
     icon: CalendarClock,
     milestoneLabel: "Milestone 2",
     description: "Forward-looking schedule of manual tasks, upcoming recurrences, and calendar events.",
+  },
+  {
+    id: "recurring",
+    label: "Recurring",
+    section: "Daily",
+    icon: Repeat,
+    milestoneLabel: "Milestone 4",
+    description: "Manage recurring task series, frequencies, missed policies, and pause/resume controls.",
   },
   {
     id: "calendar",

@@ -7,6 +7,7 @@ import {
   Pencil,
   Play,
   RotateCcw,
+  SkipForward,
   Square,
   Timer,
   Trash2,
@@ -17,6 +18,10 @@ import type { Priority, RolloverPolicy, TaskExecution } from "../../lib/bindings
 import { getErrorMessage, isErrorPayload } from "../../lib/errors";
 import { queryKeys } from "../../lib/query-keys";
 import { useUiStore } from "../../stores/ui-store";
+import {
+  useDeleteRecurringOccurrenceMutation,
+  useSetRecurringOccurrenceStatusMutation,
+} from "../recurrence/recurrence-queries";
 import {
   useActiveTimerQuery,
   useStartTimerMutation,
@@ -56,16 +61,22 @@ export function TaskRow({ task, logicalToday, showDateBadge = false }: TaskRowPr
   const updateMutation = useUpdateTaskMutation();
   const rescheduleMutation = useRescheduleTaskMutation();
   const deleteMutation = useDeleteTaskMutation();
+  const recurringStatusMutation = useSetRecurringOccurrenceStatusMutation();
+  const deleteRecurringMutation = useDeleteRecurringOccurrenceMutation();
   const queryClient = useQueryClient();
   const { data: activeTimer } = useActiveTimerQuery();
   const startTimerMutation = useStartTimerMutation();
   const stopTimerMutation = useStopActiveTimerMutation();
   const openTimerSwitchModal = useUiStore((s) => s.openTimerSwitchModal);
   const openTaskTimeLogs = useUiStore((s) => s.openTaskTimeLogs);
+  const openRecurringOccurrenceEdit = useUiStore((s) => s.openRecurringOccurrenceEdit);
 
   const isManual = task.source === "manual";
+  const isRecurring = task.source === "recurring";
   const isDone = task.status === "done";
   const isCancelled = task.status === "cancelled";
+  const isMissed = task.status === "missed";
+  const isSkipped = task.status === "skipped";
   const isInProgress = task.status === "in_progress";
   const isTimerEligible =
     task.deletedAt === null && (task.status === "todo" || task.status === "in_progress");
@@ -80,6 +91,8 @@ export function TaskRow({ task, logicalToday, showDateBadge = false }: TaskRowPr
     updateMutation.isPending ||
     rescheduleMutation.isPending ||
     deleteMutation.isPending ||
+    recurringStatusMutation.isPending ||
+    deleteRecurringMutation.isPending ||
     startTimerMutation.isPending ||
     stopTimerMutation.isPending;
 
@@ -112,15 +125,35 @@ export function TaskRow({ task, logicalToday, showDateBadge = false }: TaskRowPr
   };
 
   const handleToggleDone = async () => {
-    if (!isManual) return;
+    if (!isManual && !isRecurring) return;
     setActionError(null);
     try {
-      await statusMutation.mutateAsync({
-        id: task.id,
-        status: isDone ? "todo" : "done",
-      });
+      if (isRecurring) {
+        await recurringStatusMutation.mutateAsync({
+          occurrenceId: task.id,
+          status: isDone ? "todo" : "done",
+        });
+      } else {
+        await statusMutation.mutateAsync({
+          id: task.id,
+          status: isDone ? "todo" : "done",
+        });
+      }
     } catch (err) {
       setActionError(getErrorMessage(err, "Failed to update task status."));
+    }
+  };
+
+  const handleSkipRecurring = async () => {
+    if (!isRecurring) return;
+    setActionError(null);
+    try {
+      await recurringStatusMutation.mutateAsync({
+        occurrenceId: task.id,
+        status: "skipped",
+      });
+    } catch (err) {
+      setActionError(getErrorMessage(err, "Failed to skip recurring occurrence."));
     }
   };
 
@@ -151,10 +184,14 @@ export function TaskRow({ task, logicalToday, showDateBadge = false }: TaskRowPr
   };
 
   const handleDelete = async () => {
-    if (!isManual) return;
+    if (!isManual && !isRecurring) return;
     setActionError(null);
     try {
-      await deleteMutation.mutateAsync(task.id);
+      if (isRecurring) {
+        await deleteRecurringMutation.mutateAsync(task.id);
+      } else {
+        await deleteMutation.mutateAsync(task.id);
+      }
     } catch (err) {
       setActionError(getErrorMessage(err, "Failed to delete task."));
     }
@@ -207,7 +244,7 @@ export function TaskRow({ task, logicalToday, showDateBadge = false }: TaskRowPr
         <div className="flex min-w-0 flex-1 items-start gap-3">
           <button
             type="button"
-            disabled={!isManual || isBusy || isCancelled}
+            disabled={(!isManual && !isRecurring) || isBusy || isCancelled}
             onClick={handleToggleDone}
             aria-label={isDone ? `Reopen "${task.title}"` : `Complete "${task.title}"`}
             className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border transition-colors ${
@@ -253,6 +290,18 @@ export function TaskRow({ task, logicalToday, showDateBadge = false }: TaskRowPr
               {isCancelled && (
                 <span className="rounded-full bg-[var(--bg-muted)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-secondary)]">
                   Cancelled
+                </span>
+              )}
+
+              {isMissed && (
+                <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                  Missed
+                </span>
+              )}
+
+              {isSkipped && (
+                <span className="rounded-full bg-[var(--bg-muted)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-secondary)]">
+                  Skipped
                 </span>
               )}
 
@@ -334,6 +383,45 @@ export function TaskRow({ task, logicalToday, showDateBadge = false }: TaskRowPr
           >
             <History className="h-3.5 w-3.5" />
           </button>
+
+          {isRecurring && (
+            <>
+              {(task.status === "todo" || task.status === "in_progress" || isMissed) && (
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  onClick={handleSkipRecurring}
+                  aria-label={`Skip "${task.title}"`}
+                  title="Skip occurrence"
+                  className="rounded-md p-1.5 text-[var(--text-secondary)] hover:bg-[var(--bg-muted)] hover:text-[var(--text-primary)] disabled:opacity-50"
+                >
+                  <SkipForward className="h-3.5 w-3.5" />
+                </button>
+              )}
+
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={() => openRecurringOccurrenceEdit(task)}
+                aria-label={`Edit "${task.title}"`}
+                title="Edit recurring occurrence or series"
+                className="rounded-md p-1.5 text-[var(--text-secondary)] hover:bg-[var(--bg-muted)] hover:text-[var(--text-primary)] disabled:opacity-50"
+              >
+                <Pencil className="h-3.5 w-3.5" />
+              </button>
+
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={handleDelete}
+                aria-label={`Delete "${task.title}"`}
+                title="Delete occurrence"
+                className="rounded-md p-1.5 text-[var(--text-secondary)] hover:bg-red-500/10 hover:text-red-600 dark:hover:text-red-400 disabled:opacity-50"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
+            </>
+          )}
 
           {isManual && (
             <>

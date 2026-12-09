@@ -4,6 +4,8 @@ import { RefreshCw, Sun } from "lucide-react";
 import { commands, type TaskExecution } from "../../lib/bindings";
 import { getErrorMessage } from "../../lib/errors";
 import { queryKeys } from "../../lib/query-keys";
+import { PendingMissedPanel } from "../recurrence/PendingMissedPanel";
+import { usePendingMissedPromptsQuery } from "../recurrence/recurrence-queries";
 import { useManualRolloverTrigger } from "../rollover/useRolloverLifecycle";
 import { PendingRolloverPanel } from "../tasks/PendingRolloverPanel";
 import { TaskCreateForm } from "../tasks/TaskCreateForm";
@@ -69,6 +71,8 @@ export function TodayPage() {
     data: pendingAsks = [],
     error: pendingError,
   } = usePendingRolloverQuery();
+
+  const { data: pendingMissedPrompts = [] } = usePendingMissedPromptsQuery();
 
   if (isTodayLoading || isTasksLoading) {
     return (
@@ -152,6 +156,8 @@ export function TodayPage() {
       )}
 
       <PendingRolloverPanel pendingAsks={pendingAsks} logicalToday={logicalToday} />
+
+      <PendingMissedPanel prompts={pendingMissedPrompts} />
 
       <TaskCreateForm
         defaultScheduledDate={logicalToday}

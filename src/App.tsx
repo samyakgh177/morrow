@@ -4,6 +4,7 @@ import { AppProviders } from "./app/providers/AppProviders";
 import { InboxPage } from "./features/inbox/InboxPage";
 import { NotesPage } from "./features/notes/NotesPage";
 import { ModulePlaceholder } from "./features/placeholder/ModulePlaceholder";
+import { RecurringPage } from "./features/recurrence/RecurringPage";
 import { SettingsPage } from "./features/settings/SettingsPage";
 import { TodayPage } from "./features/today/TodayPage";
 import { UpcomingPage } from "./features/upcoming/UpcomingPage";
@@ -17,6 +18,9 @@ function ActiveScreen() {
   }
   if (activeRoute === "upcoming") {
     return <UpcomingPage />;
+  }
+  if (activeRoute === "recurring") {
+    return <RecurringPage />;
   }
   if (activeRoute === "inbox") {
     return <InboxPage />;

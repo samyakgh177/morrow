@@ -1,10 +1,15 @@
 import { create } from "zustand";
 import type { NavRouteId } from "../app/navigation/nav-items";
+import type { TaskExecution } from "../lib/bindings";
 
 export interface PendingTimerSwitchTarget {
   taskId: string;
   title: string;
 }
+
+export type RecurringModalState =
+  | { mode: "create" }
+  | { mode: "edit"; recurringTaskId: string; scope: "entire_series_future_only" | "this_and_future"; anchorDate?: string | null };
 
 interface UiState {
   activeRoute: NavRouteId;
@@ -12,6 +17,8 @@ interface UiState {
   quickCaptureOpen: boolean;
   timeLogsTaskId: string | null;
   pendingTimerSwitchTarget: PendingTimerSwitchTarget | null;
+  recurringModal: RecurringModalState | null;
+  editingRecurringOccurrence: TaskExecution | null;
   rolloverRunning: boolean;
   rolloverError: string | null;
   setActiveRoute: (route: NavRouteId) => void;
@@ -22,13 +29,29 @@ interface UiState {
   closeTaskTimeLogs: () => void;
   openTimerSwitchModal: (target: PendingTimerSwitchTarget) => void;
   closeTimerSwitchModal: () => void;
+  openRecurringModal: (modal: RecurringModalState) => void;
+  closeRecurringModal: () => void;
+  openRecurringOccurrenceEdit: (occurrence: TaskExecution) => void;
+  closeRecurringOccurrenceEdit: () => void;
   setRolloverStatus: (status: { isRunning: boolean; error: string | null }) => void;
+}
+
+function hasOtherModalOpen(
+  state: UiState,
+  except: "quickCapture" | "timeLogs" | "timerSwitch" | "recurringModal" | "occurrenceEdit",
+): boolean {
+  return (
+    (except !== "quickCapture" && state.quickCaptureOpen) ||
+    (except !== "timeLogs" && state.timeLogsTaskId !== null) ||
+    (except !== "timerSwitch" && state.pendingTimerSwitchTarget !== null) ||
+    (except !== "recurringModal" && state.recurringModal !== null) ||
+    (except !== "occurrenceEdit" && state.editingRecurringOccurrence !== null)
+  );
 }
 
 /**
  * Ephemeral UI-only state store. Never persists backend entities or business rules.
- * Enforces bidirectional single-active-modal exclusivity across Quick Capture,
- * SwitchTimerModal, and TaskTimeLogsDrawer.
+ * Enforces bidirectional single-active-modal exclusivity across all dialogs/drawers.
  */
 export const useUiStore = create<UiState>((set) => ({
   activeRoute: "today",
@@ -36,13 +59,15 @@ export const useUiStore = create<UiState>((set) => ({
   quickCaptureOpen: false,
   timeLogsTaskId: null,
   pendingTimerSwitchTarget: null,
+  recurringModal: null,
+  editingRecurringOccurrence: null,
   rolloverRunning: false,
   rolloverError: null,
   setActiveRoute: (activeRoute) => set({ activeRoute }),
   toggleSidebar: () => set((state) => ({ sidebarCollapsed: !state.sidebarCollapsed })),
   openQuickCapture: () =>
     set((state) => {
-      if (state.pendingTimerSwitchTarget !== null || state.timeLogsTaskId !== null) {
+      if (hasOtherModalOpen(state, "quickCapture")) {
         return state;
       }
       return { quickCaptureOpen: true };
@@ -50,7 +75,7 @@ export const useUiStore = create<UiState>((set) => ({
   closeQuickCapture: () => set({ quickCaptureOpen: false }),
   openTaskTimeLogs: (taskId) =>
     set((state) => {
-      if (state.quickCaptureOpen || state.pendingTimerSwitchTarget !== null) {
+      if (hasOtherModalOpen(state, "timeLogs")) {
         return state;
       }
       return { timeLogsTaskId: taskId };
@@ -58,12 +83,28 @@ export const useUiStore = create<UiState>((set) => ({
   closeTaskTimeLogs: () => set({ timeLogsTaskId: null }),
   openTimerSwitchModal: (target) =>
     set((state) => {
-      if (state.quickCaptureOpen || state.timeLogsTaskId !== null) {
+      if (hasOtherModalOpen(state, "timerSwitch")) {
         return state;
       }
       return { pendingTimerSwitchTarget: target };
     }),
   closeTimerSwitchModal: () => set({ pendingTimerSwitchTarget: null }),
+  openRecurringModal: (modal) =>
+    set((state) => {
+      if (hasOtherModalOpen(state, "recurringModal")) {
+        return state;
+      }
+      return { recurringModal: modal };
+    }),
+  closeRecurringModal: () => set({ recurringModal: null }),
+  openRecurringOccurrenceEdit: (occurrence) =>
+    set((state) => {
+      if (hasOtherModalOpen(state, "occurrenceEdit")) {
+        return state;
+      }
+      return { editingRecurringOccurrence: occurrence };
+    }),
+  closeRecurringOccurrenceEdit: () => set({ editingRecurringOccurrence: null }),
   setRolloverStatus: ({ isRunning, error }) =>
     set({ rolloverRunning: isRunning, rolloverError: error }),
 }));

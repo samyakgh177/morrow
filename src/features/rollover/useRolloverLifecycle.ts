@@ -5,7 +5,7 @@ import { getErrorMessage } from "../../lib/errors";
 import { queryKeys } from "../../lib/query-keys";
 import { useUiStore } from "../../stores/ui-store";
 
-let inFlightRollover: Promise<RolloverSummary> | null = null;
+let inFlightLifecycle: Promise<RolloverSummary> | null = null;
 let lastCompletedAtMs = 0;
 const AUTO_COALESCE_MS = 400;
 
@@ -13,13 +13,13 @@ const AUTO_COALESCE_MS = 400;
  * Resets module-level coalescing state between unit tests.
  */
 export function resetRolloverLifecycleForTests() {
-  inFlightRollover = null;
+  inFlightLifecycle = null;
   lastCompletedAtMs = 0;
 }
 
 /**
- * Triggers `runRollover` explicitly while coalescing overlapping lifecycle calls
- * (e.g. startup + initial Today mount + window focus) so duplicate IPC calls do not race.
+ * Shared coalesced lifecycle coordinator running `runRollover` and `evaluateRecurrence`
+ * sequentially so startup, Today mount, and window-focus triggers never overlap or race.
  */
 export async function triggerRolloverRun(
   queryClient: QueryClient,
@@ -28,8 +28,8 @@ export async function triggerRolloverRun(
   const force = options?.force ?? false;
   const setRolloverStatus = useUiStore.getState().setRolloverStatus;
 
-  if (inFlightRollover) {
-    return inFlightRollover;
+  if (inFlightLifecycle) {
+    return inFlightLifecycle;
   }
 
   const now = Date.now();
@@ -39,35 +39,54 @@ export async function triggerRolloverRun(
 
   setRolloverStatus({ isRunning: true, error: null });
 
-  const runPromise = commands
-    .runRollover()
-    .then(async (summary) => {
-      lastCompletedAtMs = Date.now();
-      queryClient.setQueryData(queryKeys.logicalToday, summary.logicalToday);
-      queryClient.setQueryData(queryKeys.pendingRollover, summary.pendingAsks);
-      if (summary.carriedOver.length > 0) {
-        await queryClient.invalidateQueries({ queryKey: [...queryKeys.tasks] });
+  const runPromise = (async () => {
+    const summary = await commands.runRollover();
+    queryClient.setQueryData(queryKeys.logicalToday, summary.logicalToday);
+    queryClient.setQueryData(queryKeys.pendingRollover, summary.pendingAsks);
+
+    let recurrenceTasksChanged = false;
+    if (typeof commands.evaluateRecurrence === "function") {
+      const evalResult = await commands.evaluateRecurrence();
+      queryClient.setQueryData(queryKeys.pendingMissedPrompts, evalResult.pendingMissedPrompts);
+      recurrenceTasksChanged =
+        evalResult.generatedCount > 0 ||
+        evalResult.autoMissedCount > 0 ||
+        evalResult.autoSkippedCount > 0;
+
+      if (recurrenceTasksChanged) {
+        await queryClient.invalidateQueries({ queryKey: [...queryKeys.recurrence] });
       }
-      setRolloverStatus({ isRunning: false, error: null });
-      return summary;
-    })
+      if (evalResult.stoppedActiveTimer) {
+        await queryClient.invalidateQueries({ queryKey: [...queryKeys.timer] });
+      }
+    }
+
+    if (summary.carriedOver.length > 0 || recurrenceTasksChanged) {
+      await queryClient.invalidateQueries({ queryKey: [...queryKeys.tasks] });
+    }
+
+    lastCompletedAtMs = Date.now();
+    setRolloverStatus({ isRunning: false, error: null });
+    return summary;
+  })()
     .catch((err) => {
       setRolloverStatus({
         isRunning: false,
-        error: getErrorMessage(err, "Failed to run task rollover."),
+        error: getErrorMessage(err, "Failed to run daily planning lifecycle."),
       });
       throw err;
     })
     .finally(() => {
-      inFlightRollover = null;
+      inFlightLifecycle = null;
     });
 
-  inFlightRollover = runPromise;
+  inFlightLifecycle = runPromise;
   return runPromise;
 }
 
 /**
- * Mounts application-level rollover triggers: once on startup and whenever the window regains focus.
+ * Mounts application-level rollover + recurrence evaluation triggers:
+ * once on startup and whenever the window regains focus.
  */
 export function useAppRolloverLifecycle() {
   const queryClient = useQueryClient();
@@ -79,28 +98,21 @@ export function useAppRolloverLifecycle() {
       void triggerRolloverRun(queryClient).catch(() => {});
     };
 
-    const onVisibilityChange = () => {
-      if (document.visibilityState === "visible") {
-        void triggerRolloverRun(queryClient).catch(() => {});
-      }
-    };
-
     window.addEventListener("focus", onFocus);
-    document.addEventListener("visibilitychange", onVisibilityChange);
-    return () => {
-      window.removeEventListener("focus", onFocus);
-      document.removeEventListener("visibilitychange", onVisibilityChange);
-    };
+    return () => window.removeEventListener("focus", onFocus);
   }, [queryClient]);
 }
 
+/**
+ * Provides an explicit manual trigger for Today/Upcoming views and refresh actions.
+ */
 export function useManualRolloverTrigger() {
   const queryClient = useQueryClient();
   const isRunning = useUiStore((s) => s.rolloverRunning);
   const error = useUiStore((s) => s.rolloverError);
 
   const runRollover = useCallback(
-    (force = true) => triggerRolloverRun(queryClient, { force }).catch(() => null),
+    (force = true) => triggerRolloverRun(queryClient, { force }),
     [queryClient],
   );
 

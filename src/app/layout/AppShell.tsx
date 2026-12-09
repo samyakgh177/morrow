@@ -1,6 +1,8 @@
 import { PanelLeftClose, PanelLeftOpen, Plus } from "lucide-react";
 import type { ReactNode } from "react";
 import { QuickCaptureModal } from "../../features/inbox/QuickCaptureModal";
+import { RecurringEditScopeModal } from "../../features/recurrence/RecurringEditScopeModal";
+import { RecurringSeriesFormModal } from "../../features/recurrence/RecurringSeriesFormModal";
 import { GlobalTimerBar } from "../../features/timer/GlobalTimerBar";
 import { SwitchTimerModal } from "../../features/timer/SwitchTimerModal";
 import { TaskTimeLogsDrawer } from "../../features/timer/TaskTimeLogsDrawer";
@@ -106,6 +108,8 @@ export function AppShell({ children }: { children: ReactNode }) {
       <QuickCaptureModal />
       <SwitchTimerModal />
       <TaskTimeLogsDrawer />
+      <RecurringSeriesFormModal />
+      <RecurringEditScopeModal />
     </div>
   );
 }

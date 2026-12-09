@@ -38,7 +38,11 @@ function getFocusableElements(container: HTMLElement): HTMLElement[] {
 export function QuickCaptureModal() {
   const isOpen = useUiStore((s) => s.quickCaptureOpen);
   const hasBlockingModalOpen = useUiStore(
-    (s) => s.pendingTimerSwitchTarget !== null || s.timeLogsTaskId !== null,
+    (s) =>
+      s.pendingTimerSwitchTarget !== null ||
+      s.timeLogsTaskId !== null ||
+      s.recurringModal !== null ||
+      s.editingRecurringOccurrence !== null,
   );
   const closeQuickCapture = useUiStore((s) => s.closeQuickCapture);
   const openQuickCapture = useUiStore((s) => s.openQuickCapture);
