@@ -105,6 +105,7 @@ fn create_manual_task(task_service: &TaskService, title: &str) -> String {
             notes: None,
             rollover_policy: None,
             sort_order: None,
+            ..Default::default()
         })
         .expect("create task")
         .id
@@ -558,6 +559,7 @@ fn timer_supports_manual_recurring_and_plan_executions_without_weakening_manual_
             estimated_minutes: None,
             notes: None,
             rollover_policy: None,
+            ..Default::default()
         })
         .unwrap_err();
     assert_eq!(crud_err.code(), ErrorCode::Validation);

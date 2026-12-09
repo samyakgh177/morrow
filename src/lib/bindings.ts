@@ -93,6 +93,32 @@ export const commands = {
 	getHabitProgress: (habitId: string, options?: InvokeOptions) => __TAURI_INVOKE<HabitProgress_Serialize>("get_habit_progress", { habitId }, options),
 	listHabitsWithProgress: (filter: HabitFilter_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<HabitWithProgress_Serialize[]>("list_habits_with_progress", { filter }, options),
 	listHabitsForDate: (date: string, options?: InvokeOptions) => __TAURI_INVOKE<DailyHabitSummary_Serialize[]>("list_habits_for_date", { date }, options),
+	createArea: (input: CreateAreaInput_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Area_Serialize>("create_area", { input }, options),
+	getArea: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<Area_Serialize>("get_area", { id }, options),
+	listAreas: (filter: AreaFilter_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Area_Serialize[]>("list_areas", { filter }, options),
+	updateArea: (input: UpdateAreaInput_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Area_Serialize>("update_area", { input }, options),
+	deleteArea: (id: string, expectedVersion: number, options?: InvokeOptions) => __TAURI_INVOKE<Area_Serialize>("delete_area", { id, expectedVersion }, options),
+	restoreArea: (id: string, expectedVersion: number, options?: InvokeOptions) => __TAURI_INVOKE<Area_Serialize>("restore_area", { id, expectedVersion }, options),
+	createGoal: (input: CreateGoalInput_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<GoalWithDetails_Serialize>("create_goal", { input }, options),
+	getGoal: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<GoalWithDetails_Serialize>("get_goal", { id }, options),
+	listGoals: (filter: GoalFilter_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<GoalWithDetails_Serialize[]>("list_goals", { filter }, options),
+	updateGoal: (input: UpdateGoalInput_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<GoalWithDetails_Serialize>("update_goal", { input }, options),
+	deleteGoal: (id: string, expectedVersion: number, options?: InvokeOptions) => __TAURI_INVOKE<Goal_Serialize>("delete_goal", { id, expectedVersion }, options),
+	restoreGoal: (id: string, expectedVersion: number, options?: InvokeOptions) => __TAURI_INVOKE<GoalWithDetails_Serialize>("restore_goal", { id, expectedVersion }, options),
+	createMilestone: (input: CreateMilestoneInput_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Milestone_Serialize>("create_milestone", { input }, options),
+	listMilestonesForGoal: (goalId: string, includeDeleted: boolean | null, options?: InvokeOptions) => __TAURI_INVOKE<Milestone_Serialize[]>("list_milestones_for_goal", { goalId, includeDeleted }, options),
+	updateMilestone: (input: UpdateMilestoneInput_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Milestone_Serialize>("update_milestone", { input }, options),
+	deleteMilestone: (id: string, expectedVersion: number, options?: InvokeOptions) => __TAURI_INVOKE<Milestone_Serialize>("delete_milestone", { id, expectedVersion }, options),
+	restoreMilestone: (id: string, expectedVersion: number, options?: InvokeOptions) => __TAURI_INVOKE<Milestone_Serialize>("restore_milestone", { id, expectedVersion }, options),
+	createProject: (input: CreateProjectInput_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<ProjectWithDetails_Serialize>("create_project", { input }, options),
+	getProject: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<ProjectWithDetails_Serialize>("get_project", { id }, options),
+	listProjects: (filter: ProjectFilter_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<ProjectWithDetails_Serialize[]>("list_projects", { filter }, options),
+	updateProject: (input: UpdateProjectInput_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<ProjectWithDetails_Serialize>("update_project", { input }, options),
+	deleteProject: (id: string, expectedVersion: number, options?: InvokeOptions) => __TAURI_INVOKE<Project_Serialize>("delete_project", { id, expectedVersion }, options),
+	restoreProject: (id: string, expectedVersion: number, options?: InvokeOptions) => __TAURI_INVOKE<ProjectWithDetails_Serialize>("restore_project", { id, expectedVersion }, options),
+	linkGoalProject: (goalId: string, projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<GoalWithDetails_Serialize>("link_goal_project", { goalId, projectId }, options),
+	unlinkGoalProject: (goalId: string, projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<GoalWithDetails_Serialize>("unlink_goal_project", { goalId, projectId }, options),
+	listOrganizationActivity: (entityType: ActivityEntityType, entityId: string, options?: InvokeOptions) => __TAURI_INVOKE<ActivityEvent_Serialize[]>("list_organization_activity", { entityType, entityId }, options),
 };
 
 /** Events */
@@ -160,6 +186,9 @@ export type ActiveTimerView_Serialize = {
 	accumulatedClosedSeconds: number,
 };
 
+/**  Supported entity categories recorded in `activity_events`. */
+export type ActivityEntityType = "inbox_item" | "note" | "calendar_event" | "habit" | "recurring_task" | "area" | "goal" | "milestone" | "project";
+
 /**  Immutable cross-domain audit event record mapped to `activity_events`. */
 export type ActivityEvent = ActivityEvent_Serialize | ActivityEvent_Deserialize;
 
@@ -211,6 +240,53 @@ export type AppSettings = {
 	backupRetentionCount: number,
 	createdAt: string,
 	updatedAt: string,
+	version: number,
+};
+
+/**  Area of life entity mapped to `areas`. */
+export type Area = Area_Serialize | Area_Deserialize;
+
+export type AreaFilter = AreaFilter_Serialize | AreaFilter_Deserialize;
+
+export type AreaFilter_Deserialize = {
+	status?: AreaStatus | null,
+	includeDeleted?: boolean | null,
+};
+
+export type AreaFilter_Serialize = {
+	status: AreaStatus | null,
+	includeDeleted: boolean | null,
+};
+
+export type AreaStatus = "active" | "archived";
+
+/**  Area of life entity mapped to `areas`. */
+export type Area_Deserialize = {
+	id: string,
+	name: string,
+	description?: string | null,
+	color?: string | null,
+	icon?: string | null,
+	sortOrder: number,
+	status: AreaStatus,
+	createdAt: string,
+	updatedAt: string,
+	deletedAt?: string | null,
+	version: number,
+};
+
+/**  Area of life entity mapped to `areas`. */
+export type Area_Serialize = {
+	id: string,
+	name: string,
+	description: string | null,
+	color: string | null,
+	icon: string | null,
+	sortOrder: number,
+	status: AreaStatus,
+	createdAt: string,
+	updatedAt: string,
+	deletedAt: string | null,
 	version: number,
 };
 
@@ -324,6 +400,24 @@ export type ConvertInboxToTaskInput_Serialize = {
 
 export type ConvertedEntityType = "task" | "project" | "goal" | "note" | "calendar_event";
 
+export type CreateAreaInput = CreateAreaInput_Serialize | CreateAreaInput_Deserialize;
+
+export type CreateAreaInput_Deserialize = {
+	name: string,
+	description?: string | null,
+	color?: string | null,
+	icon?: string | null,
+	sortOrder?: number | null,
+};
+
+export type CreateAreaInput_Serialize = {
+	name: string,
+	description: string | null,
+	color: string | null,
+	icon: string | null,
+	sortOrder: number | null,
+};
+
 /**  Input for creating a standalone calendar event (either timed or inclusive all-day). */
 export type CreateCalendarEventInput = CreateCalendarEventInput_Serialize | CreateCalendarEventInput_Deserialize;
 
@@ -359,6 +453,34 @@ export type CreateCalendarEventInput_Serialize = {
 	areaId: string | null,
 	projectId: string | null,
 	goalId: string | null,
+};
+
+export type CreateGoalInput = CreateGoalInput_Serialize | CreateGoalInput_Deserialize;
+
+export type CreateGoalInput_Deserialize = {
+	title: string,
+	description?: string | null,
+	areaId?: string | null,
+	status?: GoalStatus | null,
+	progressType?: GoalProgressType | null,
+	targetValue?: number | null,
+	currentValue?: number | null,
+	unit?: string | null,
+	startDate?: string | null,
+	targetDate?: string | null,
+};
+
+export type CreateGoalInput_Serialize = {
+	title: string,
+	description: string | null,
+	areaId: string | null,
+	status: GoalStatus | null,
+	progressType: GoalProgressType | null,
+	targetValue: number | null,
+	currentValue: number | null,
+	unit: string | null,
+	startDate: string | null,
+	targetDate: string | null,
 };
 
 export type CreateHabitInput = CreateHabitInput_Serialize | CreateHabitInput_Deserialize;
@@ -440,6 +562,26 @@ export type CreateManualTimeLogInput_Serialize = {
 	note: string | null,
 };
 
+export type CreateMilestoneInput = CreateMilestoneInput_Serialize | CreateMilestoneInput_Deserialize;
+
+export type CreateMilestoneInput_Deserialize = {
+	goalId: string,
+	title: string,
+	description?: string | null,
+	status?: MilestoneStatus | null,
+	targetDate?: string | null,
+	sortOrder?: number | null,
+};
+
+export type CreateMilestoneInput_Serialize = {
+	goalId: string,
+	title: string,
+	description: string | null,
+	status: MilestoneStatus | null,
+	targetDate: string | null,
+	sortOrder: number | null,
+};
+
 /**  Input for creating a Markdown note. */
 export type CreateNoteInput = CreateNoteInput_Serialize | CreateNoteInput_Deserialize;
 
@@ -463,6 +605,28 @@ export type CreateNoteInput_Serialize = {
 	projectId: string | null,
 	goalId: string | null,
 	inboxItemId: string | null,
+};
+
+export type CreateProjectInput = CreateProjectInput_Serialize | CreateProjectInput_Deserialize;
+
+export type CreateProjectInput_Deserialize = {
+	name: string,
+	description?: string | null,
+	areaId?: string | null,
+	status?: ProjectStatus | null,
+	priority?: Priority | null,
+	startDate?: string | null,
+	targetDate?: string | null,
+};
+
+export type CreateProjectInput_Serialize = {
+	name: string,
+	description: string | null,
+	areaId: string | null,
+	status: ProjectStatus | null,
+	priority: Priority | null,
+	startDate: string | null,
+	targetDate: string | null,
 };
 
 export type CreateRecurringTaskInput = CreateRecurringTaskInput_Serialize | CreateRecurringTaskInput_Deserialize;
@@ -528,6 +692,9 @@ export type CreateTaskInput_Deserialize = {
 	notes?: string | null,
 	rolloverPolicy?: RolloverPolicy | null,
 	sortOrder?: number | null,
+	areaId?: string | null,
+	projectId?: string | null,
+	goalId?: string | null,
 };
 
 /**  Input for creating a new manual task. */
@@ -542,6 +709,9 @@ export type CreateTaskInput_Serialize = {
 	notes: string | null,
 	rolloverPolicy: RolloverPolicy | null,
 	sortOrder: number | null,
+	areaId: string | null,
+	projectId: string | null,
+	goalId: string | null,
 };
 
 /**  Active habit summary for a specific logical date (used by Today Habit Checklist). */
@@ -596,6 +766,105 @@ export type ErrorCode = "NOT_FOUND" | "VALIDATION" | "INVALID_TRANSITION" | "BAC
 export type ErrorPayload = {
 	code: ErrorCode,
 	message: string,
+};
+
+/**  Goal entity mapped to `goals`. */
+export type Goal = Goal_Serialize | Goal_Deserialize;
+
+export type GoalFilter = GoalFilter_Serialize | GoalFilter_Deserialize;
+
+export type GoalFilter_Deserialize = {
+	areaId?: string | null,
+	status?: GoalStatus | null,
+	includeDeleted?: boolean | null,
+};
+
+export type GoalFilter_Serialize = {
+	areaId: string | null,
+	status: GoalStatus | null,
+	includeDeleted: boolean | null,
+};
+
+export type GoalProgressSummary = GoalProgressSummary_Serialize | GoalProgressSummary_Deserialize;
+
+export type GoalProgressSummary_Deserialize = {
+	progressType: GoalProgressType,
+	percentage: number | null,
+	completedUnits: number,
+	totalUnits: number,
+	currentValue?: number | null,
+	targetValue?: number | null,
+	unit?: string | null,
+};
+
+export type GoalProgressSummary_Serialize = {
+	progressType: GoalProgressType,
+	percentage: number | null,
+	completedUnits: number,
+	totalUnits: number,
+	currentValue: number | null,
+	targetValue: number | null,
+	unit: string | null,
+};
+
+export type GoalProgressType = "milestones" | "project_based" | "numeric" | "manual";
+
+export type GoalStatus = "not_started" | "active" | "completed" | "paused" | "abandoned";
+
+export type GoalWithDetails = GoalWithDetails_Serialize | GoalWithDetails_Deserialize;
+
+export type GoalWithDetails_Deserialize = {
+	goal: Goal_Deserialize,
+	progress: GoalProgressSummary_Deserialize,
+	milestones: Milestone_Deserialize[],
+	linkedProjects: Project_Deserialize[],
+};
+
+export type GoalWithDetails_Serialize = {
+	goal: Goal_Serialize,
+	progress: GoalProgressSummary_Serialize,
+	milestones: Milestone_Serialize[],
+	linkedProjects: Project_Serialize[],
+};
+
+/**  Goal entity mapped to `goals`. */
+export type Goal_Deserialize = {
+	id: string,
+	areaId?: string | null,
+	title: string,
+	description?: string | null,
+	status: GoalStatus,
+	progressType: GoalProgressType,
+	targetValue?: number | null,
+	currentValue?: number | null,
+	unit?: string | null,
+	startDate?: string | null,
+	targetDate?: string | null,
+	completedAt?: string | null,
+	createdAt: string,
+	updatedAt: string,
+	deletedAt?: string | null,
+	version: number,
+};
+
+/**  Goal entity mapped to `goals`. */
+export type Goal_Serialize = {
+	id: string,
+	areaId: string | null,
+	title: string,
+	description: string | null,
+	status: GoalStatus,
+	progressType: GoalProgressType,
+	targetValue: number | null,
+	currentValue: number | null,
+	unit: string | null,
+	startDate: string | null,
+	targetDate: string | null,
+	completedAt: string | null,
+	createdAt: string,
+	updatedAt: string,
+	deletedAt: string | null,
+	version: number,
 };
 
 /**  Habit definition entity mapped to `habits`. */
@@ -890,6 +1159,43 @@ export type LogHabitInput_Serialize = {
 	note: string | null,
 };
 
+/**  Milestone entity mapped to `milestones`. */
+export type Milestone = Milestone_Serialize | Milestone_Deserialize;
+
+export type MilestoneStatus = "todo" | "in_progress" | "done" | "cancelled";
+
+/**  Milestone entity mapped to `milestones`. */
+export type Milestone_Deserialize = {
+	id: string,
+	goalId: string,
+	title: string,
+	description?: string | null,
+	status: MilestoneStatus,
+	targetDate?: string | null,
+	completedAt?: string | null,
+	sortOrder: number,
+	createdAt: string,
+	updatedAt: string,
+	deletedAt?: string | null,
+	version: number,
+};
+
+/**  Milestone entity mapped to `milestones`. */
+export type Milestone_Serialize = {
+	id: string,
+	goalId: string,
+	title: string,
+	description: string | null,
+	status: MilestoneStatus,
+	targetDate: string | null,
+	completedAt: string | null,
+	sortOrder: number,
+	createdAt: string,
+	updatedAt: string,
+	deletedAt: string | null,
+	version: number,
+};
+
 export type MissedPolicy = "keep_as_missed" | "skip" | "ask";
 
 /**  Markdown note entity mapped to `notes`. */
@@ -963,6 +1269,71 @@ export type OccurrenceStatusOutcome_Serialize = {
 };
 
 export type Priority = "low" | "medium" | "high" | "urgent";
+
+/**  Project entity mapped to `projects`. */
+export type Project = Project_Serialize | Project_Deserialize;
+
+export type ProjectFilter = ProjectFilter_Serialize | ProjectFilter_Deserialize;
+
+export type ProjectFilter_Deserialize = {
+	areaId?: string | null,
+	status?: ProjectStatus | null,
+	includeDeleted?: boolean | null,
+};
+
+export type ProjectFilter_Serialize = {
+	areaId: string | null,
+	status: ProjectStatus | null,
+	includeDeleted: boolean | null,
+};
+
+export type ProjectStatus = "planned" | "active" | "on_hold" | "completed" | "archived";
+
+export type ProjectWithDetails = ProjectWithDetails_Serialize | ProjectWithDetails_Deserialize;
+
+export type ProjectWithDetails_Deserialize = {
+	project: Project_Deserialize,
+	linkedGoals: Goal_Deserialize[],
+};
+
+export type ProjectWithDetails_Serialize = {
+	project: Project_Serialize,
+	linkedGoals: Goal_Serialize[],
+};
+
+/**  Project entity mapped to `projects`. */
+export type Project_Deserialize = {
+	id: string,
+	areaId?: string | null,
+	name: string,
+	description?: string | null,
+	status: ProjectStatus,
+	priority: Priority,
+	startDate?: string | null,
+	targetDate?: string | null,
+	completedAt?: string | null,
+	createdAt: string,
+	updatedAt: string,
+	deletedAt?: string | null,
+	version: number,
+};
+
+/**  Project entity mapped to `projects`. */
+export type Project_Serialize = {
+	id: string,
+	areaId: string | null,
+	name: string,
+	description: string | null,
+	status: ProjectStatus,
+	priority: Priority,
+	startDate: string | null,
+	targetDate: string | null,
+	completedAt: string | null,
+	createdAt: string,
+	updatedAt: string,
+	deletedAt: string | null,
+	version: number,
+};
 
 export type RecurrenceEditScope = "this_occurrence_only" | "this_and_future" | "entire_series_future_only";
 
@@ -1339,6 +1710,30 @@ export type TimerStartOutcome_Serialize = {
 
 export type TodayLayout = "timeline" | "grouped_by_plan";
 
+export type UpdateAreaInput = UpdateAreaInput_Serialize | UpdateAreaInput_Deserialize;
+
+export type UpdateAreaInput_Deserialize = {
+	id: string,
+	expectedVersion: number,
+	name?: string | null,
+	description?: string | null,
+	color?: string | null,
+	icon?: string | null,
+	sortOrder?: number | null,
+	status?: AreaStatus | null,
+};
+
+export type UpdateAreaInput_Serialize = {
+	id: string,
+	expectedVersion: number,
+	name: string | null,
+	description: string | null,
+	color: string | null,
+	icon: string | null,
+	sortOrder: number | null,
+	status: AreaStatus | null,
+};
+
 /**
  *  Input for updating an existing calendar event.
  *  `all_day` is intentionally absent: event type cannot change after creation.
@@ -1385,6 +1780,38 @@ export type UpdateCalendarEventInput_Serialize = {
 	areaId: string | null,
 	projectId: string | null,
 	goalId: string | null,
+};
+
+export type UpdateGoalInput = UpdateGoalInput_Serialize | UpdateGoalInput_Deserialize;
+
+export type UpdateGoalInput_Deserialize = {
+	id: string,
+	expectedVersion: number,
+	title?: string | null,
+	description?: string | null,
+	areaId?: string | null,
+	status?: GoalStatus | null,
+	progressType?: GoalProgressType | null,
+	targetValue?: number | null,
+	currentValue?: number | null,
+	unit?: string | null,
+	startDate?: string | null,
+	targetDate?: string | null,
+};
+
+export type UpdateGoalInput_Serialize = {
+	id: string,
+	expectedVersion: number,
+	title: string | null,
+	description: string | null,
+	areaId: string | null,
+	status: GoalStatus | null,
+	progressType: GoalProgressType | null,
+	targetValue: number | null,
+	currentValue: number | null,
+	unit: string | null,
+	startDate: string | null,
+	targetDate: string | null,
 };
 
 /**
@@ -1502,6 +1929,28 @@ export type UpdateManualTimeLogInput_Serialize = {
 	note: string | null,
 };
 
+export type UpdateMilestoneInput = UpdateMilestoneInput_Serialize | UpdateMilestoneInput_Deserialize;
+
+export type UpdateMilestoneInput_Deserialize = {
+	id: string,
+	expectedVersion: number,
+	title?: string | null,
+	description?: string | null,
+	status?: MilestoneStatus | null,
+	targetDate?: string | null,
+	sortOrder?: number | null,
+};
+
+export type UpdateMilestoneInput_Serialize = {
+	id: string,
+	expectedVersion: number,
+	title: string | null,
+	description: string | null,
+	status: MilestoneStatus | null,
+	targetDate: string | null,
+	sortOrder: number | null,
+};
+
 /**  Input for updating an existing Markdown note. */
 export type UpdateNoteInput = UpdateNoteInput_Serialize | UpdateNoteInput_Deserialize;
 
@@ -1525,6 +1974,32 @@ export type UpdateNoteInput_Serialize = {
 	areaId: string | null,
 	projectId: string | null,
 	goalId: string | null,
+};
+
+export type UpdateProjectInput = UpdateProjectInput_Serialize | UpdateProjectInput_Deserialize;
+
+export type UpdateProjectInput_Deserialize = {
+	id: string,
+	expectedVersion: number,
+	name?: string | null,
+	description?: string | null,
+	areaId?: string | null,
+	status?: ProjectStatus | null,
+	priority?: Priority | null,
+	startDate?: string | null,
+	targetDate?: string | null,
+};
+
+export type UpdateProjectInput_Serialize = {
+	id: string,
+	expectedVersion: number,
+	name: string | null,
+	description: string | null,
+	areaId: string | null,
+	status: ProjectStatus | null,
+	priority: Priority | null,
+	startDate: string | null,
+	targetDate: string | null,
 };
 
 export type UpdateRecurringOccurrenceInput = UpdateRecurringOccurrenceInput_Serialize | UpdateRecurringOccurrenceInput_Deserialize;
@@ -1576,6 +2051,9 @@ export type UpdateRecurringSeriesInput_Deserialize = {
 	startDate?: string | null,
 	endDate?: string | null,
 	maxOccurrences?: number | null,
+	areaId?: string | null,
+	projectId?: string | null,
+	goalId?: string | null,
 };
 
 export type UpdateRecurringSeriesInput_Serialize = {
@@ -1599,6 +2077,9 @@ export type UpdateRecurringSeriesInput_Serialize = {
 	startDate: string | null,
 	endDate: string | null,
 	maxOccurrences: number | null,
+	areaId: string | null,
+	projectId: string | null,
+	goalId: string | null,
 };
 
 /**  Partial/full input for updating persisted settings. */
@@ -1665,6 +2146,9 @@ export type UpdateTaskInput_Deserialize = {
 	estimatedMinutes?: number | null,
 	notes?: string | null,
 	rolloverPolicy?: RolloverPolicy | null,
+	areaId?: string | null,
+	projectId?: string | null,
+	goalId?: string | null,
 };
 
 /**  Input for updating fields of an existing manual task. */
@@ -1679,6 +2163,9 @@ export type UpdateTaskInput_Serialize = {
 	estimatedMinutes: number | null,
 	notes: string | null,
 	rolloverPolicy: RolloverPolicy | null,
+	areaId: string | null,
+	projectId: string | null,
+	goalId: string | null,
 };
 
 export type WeekStart = "monday" | "sunday" | "saturday";

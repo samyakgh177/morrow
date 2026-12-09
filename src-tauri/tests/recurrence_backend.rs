@@ -392,6 +392,9 @@ fn edit_scopes_protect_in_progress_and_all_time_log_history_and_keep_monotonic_c
             start_date: Some("2026-12-01".into()),
             end_date: None,
             max_occurrences: None,
+            area_id: None,
+            project_id: None,
+            goal_id: None,
         })
         .unwrap();
 

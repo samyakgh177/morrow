@@ -270,6 +270,7 @@ impl InboxService {
                         .unwrap_or(settings.default_rollover_policy),
                 ),
                 sort_order: Some(sort_order),
+                ..Default::default()
             };
 
             let task = TaskExecution::new_manual(

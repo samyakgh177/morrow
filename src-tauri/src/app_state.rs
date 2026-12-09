@@ -5,6 +5,7 @@ use crate::application::calendar_service::CalendarService;
 use crate::application::habit_service::HabitService;
 use crate::application::inbox_service::InboxService;
 use crate::application::note_service::NoteService;
+use crate::application::organization_service::OrganizationService;
 use crate::application::recurrence_service::RecurrenceService;
 use crate::application::rollover_service::RolloverService;
 use crate::application::settings_service::SettingsService;
@@ -28,6 +29,7 @@ pub struct AppState {
     pub recurrence_service: Arc<RecurrenceService>,
     pub calendar_service: Arc<CalendarService>,
     pub habit_service: Arc<HabitService>,
+    pub organization_service: Arc<OrganizationService>,
 }
 
 impl AppState {
@@ -82,7 +84,13 @@ impl AppState {
             clock.clone(),
             ids.clone(),
         ));
-        let habit_service = Arc::new(HabitService::new(Arc::clone(&db), clock.clone(), ids));
+        let habit_service = Arc::new(HabitService::new(
+            Arc::clone(&db),
+            clock.clone(),
+            ids.clone(),
+        ));
+        let organization_service =
+            Arc::new(OrganizationService::new(Arc::clone(&db), clock.clone(), ids));
 
         Ok(Self {
             db,
@@ -96,6 +104,7 @@ impl AppState {
             recurrence_service,
             calendar_service,
             habit_service,
+            organization_service,
         })
     }
 }

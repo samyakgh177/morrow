@@ -240,6 +240,15 @@ pub struct UpdateRecurringSeriesInput {
     #[serde(default, deserialize_with = "deserialize_patch_field")]
     #[specta(type = Option<i32>)]
     pub max_occurrences: Option<Option<i32>>,
+    #[serde(default, deserialize_with = "deserialize_patch_field")]
+    #[specta(type = Option<String>)]
+    pub area_id: Option<Option<String>>,
+    #[serde(default, deserialize_with = "deserialize_patch_field")]
+    #[specta(type = Option<String>)]
+    pub project_id: Option<Option<String>>,
+    #[serde(default, deserialize_with = "deserialize_patch_field")]
+    #[specta(type = Option<String>)]
+    pub goal_id: Option<Option<String>>,
 }
 
 #[derive(Debug, Clone, Deserialize, Type)]

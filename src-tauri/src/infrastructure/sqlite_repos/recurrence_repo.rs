@@ -271,8 +271,9 @@ pub fn update_definition(tx: &Transaction<'_>, def: &RecurringTask) -> AppResult
              SET title = ?1, description = ?2, priority = ?3,
                  planned_start = ?4, planned_end = ?5, estimated_minutes = ?6,
                  notes = ?7, status = ?8, missed_policy = ?9,
-                 updated_at = ?10, version = version + 1
-             WHERE id = ?11 AND deleted_at IS NULL AND version = ?12",
+                 area_id = ?10, project_id = ?11, goal_id = ?12,
+                 updated_at = ?13, version = version + 1
+             WHERE id = ?14 AND deleted_at IS NULL AND version = ?15",
             params![
                 def.title,
                 def.description,
@@ -283,6 +284,9 @@ pub fn update_definition(tx: &Transaction<'_>, def: &RecurringTask) -> AppResult
                 def.notes,
                 def.status.as_str(),
                 def.missed_policy.as_str(),
+                def.area_id,
+                def.project_id,
+                def.goal_id,
                 def.updated_at,
                 def.id,
                 def.version,
@@ -615,9 +619,12 @@ pub fn update_recurring_occurrence(
                  notes = ?9,
                  completed_at = ?10,
                  cancelled_at = ?11,
-                 updated_at = ?12,
+                 area_id = ?12,
+                 project_id = ?13,
+                 goal_id = ?14,
+                 updated_at = ?15,
                  version = version + 1
-             WHERE id = ?13 AND source = 'recurring' AND deleted_at IS NULL AND version = ?14",
+             WHERE id = ?16 AND source = 'recurring' AND deleted_at IS NULL AND version = ?17",
             params![
                 task.title,
                 task.description,
@@ -630,6 +637,9 @@ pub fn update_recurring_occurrence(
                 task.notes,
                 task.completed_at,
                 task.cancelled_at,
+                task.area_id,
+                task.project_id,
+                task.goal_id,
                 task.updated_at,
                 task.id,
                 task.version,

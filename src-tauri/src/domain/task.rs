@@ -210,6 +210,9 @@ pub struct CreateTaskInput {
     pub notes: Option<String>,
     pub rollover_policy: Option<RolloverPolicy>,
     pub sort_order: Option<i32>,
+    pub area_id: Option<String>,
+    pub project_id: Option<String>,
+    pub goal_id: Option<String>,
 }
 
 /// Input for updating fields of an existing manual task.
@@ -238,6 +241,15 @@ pub struct UpdateTaskInput {
     #[specta(type = Option<String>)]
     pub notes: Option<Option<String>>,
     pub rollover_policy: Option<RolloverPolicy>,
+    #[serde(default, deserialize_with = "deserialize_patch_field")]
+    #[specta(type = Option<String>)]
+    pub area_id: Option<Option<String>>,
+    #[serde(default, deserialize_with = "deserialize_patch_field")]
+    #[specta(type = Option<String>)]
+    pub project_id: Option<Option<String>>,
+    #[serde(default, deserialize_with = "deserialize_patch_field")]
+    #[specta(type = Option<String>)]
+    pub goal_id: Option<Option<String>>,
 }
 
 /// Input for rescheduling a manual task's date and/or planned times.
@@ -306,9 +318,9 @@ impl TaskExecution {
             recurring_task_id: None,
             plan_task_id: None,
             plan_day_session_id: None,
-            area_id: None,
-            project_id: None,
-            goal_id: None,
+            area_id: normalize_optional_text(input.area_id),
+            project_id: normalize_optional_text(input.project_id),
+            goal_id: normalize_optional_text(input.goal_id),
             snapshot_plan_name: None,
             snapshot_day_number: None,
             snapshot_phase_title: None,
@@ -369,6 +381,15 @@ impl TaskExecution {
         }
         if let Some(policy) = input.rollover_policy {
             self.rollover_policy = policy;
+        }
+        if let Some(area_id) = input.area_id {
+            self.area_id = normalize_optional_text(area_id);
+        }
+        if let Some(project_id) = input.project_id {
+            self.project_id = normalize_optional_text(project_id);
+        }
+        if let Some(goal_id) = input.goal_id {
+            self.goal_id = normalize_optional_text(goal_id);
         }
 
         self.updated_at = now_utc_iso;

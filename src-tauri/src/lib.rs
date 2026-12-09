@@ -30,6 +30,13 @@ use crate::commands::notes::{
     archive_note, create_note, delete_note, get_note, list_note_activity, list_notes,
     restore_note, set_note_pinned, unarchive_note, update_note,
 };
+use crate::commands::organization::{
+    create_area, create_goal, create_milestone, create_project, delete_area, delete_goal,
+    delete_milestone, delete_project, get_area, get_goal, get_project, link_goal_project,
+    list_areas, list_goals, list_milestones_for_goal, list_organization_activity, list_projects,
+    restore_area, restore_goal, restore_milestone, restore_project, unlink_goal_project,
+    update_area, update_goal, update_milestone, update_project,
+};
 use crate::commands::recurrence::{
     create_recurring_task, delete_recurring_occurrence, delete_recurring_series,
     end_recurring_series, evaluate_recurrence, get_recurring_series, list_occurrences_for_series,
@@ -140,6 +147,32 @@ fn specta_builder() -> Builder<tauri::Wry> {
             get_habit_progress,
             list_habits_with_progress,
             list_habits_for_date,
+            create_area,
+            get_area,
+            list_areas,
+            update_area,
+            delete_area,
+            restore_area,
+            create_goal,
+            get_goal,
+            list_goals,
+            update_goal,
+            delete_goal,
+            restore_goal,
+            create_milestone,
+            list_milestones_for_goal,
+            update_milestone,
+            delete_milestone,
+            restore_milestone,
+            create_project,
+            get_project,
+            list_projects,
+            update_project,
+            delete_project,
+            restore_project,
+            link_goal_project,
+            unlink_goal_project,
+            list_organization_activity,
         ])
         .events(collect_events![DataChanged])
 }

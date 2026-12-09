@@ -30,13 +30,15 @@ pub fn insert_manual(tx: &Transaction<'_>, task: &TaskExecution) -> AppResult<Ta
             scheduled_date, original_date, planned_start, planned_end,
             estimated_minutes, notes, rollover_policy, sort_order,
             completed_at, cancelled_at,
+            area_id, project_id, goal_id,
             created_at, updated_at, deleted_at, version
         ) VALUES (
             ?1, ?2, ?3, ?4, ?5, ?6,
             ?7, ?8, ?9, ?10,
             ?11, ?12, ?13, ?14,
             ?15, ?16,
-            ?17, ?18, ?19, ?20
+            ?17, ?18, ?19,
+            ?20, ?21, ?22, ?23
         )",
         params![
             task.id,
@@ -55,6 +57,9 @@ pub fn insert_manual(tx: &Transaction<'_>, task: &TaskExecution) -> AppResult<Ta
             task.sort_order,
             task.completed_at,
             task.cancelled_at,
+            task.area_id,
+            task.project_id,
+            task.goal_id,
             task.created_at,
             task.updated_at,
             task.deleted_at,
@@ -192,9 +197,12 @@ pub fn update_manual(tx: &Transaction<'_>, task: &TaskExecution) -> AppResult<Ta
                 sort_order = ?12,
                 completed_at = ?13,
                 cancelled_at = ?14,
-                updated_at = ?15,
+                area_id = ?15,
+                project_id = ?16,
+                goal_id = ?17,
+                updated_at = ?18,
                 version = version + 1
-             WHERE id = ?16 AND source = 'manual' AND deleted_at IS NULL AND version = ?17",
+             WHERE id = ?19 AND source = 'manual' AND deleted_at IS NULL AND version = ?20",
             params![
                 task.title,
                 task.description,
@@ -210,6 +218,9 @@ pub fn update_manual(tx: &Transaction<'_>, task: &TaskExecution) -> AppResult<Ta
                 task.sort_order,
                 task.completed_at,
                 task.cancelled_at,
+                task.area_id,
+                task.project_id,
+                task.goal_id,
                 task.updated_at,
                 task.id,
                 task.version,

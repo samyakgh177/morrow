@@ -57,6 +57,12 @@ impl TaskService {
                 settings.default_rollover_policy,
                 now_iso.clone(),
             )?;
+            crate::application::organization_service::validate_relationship_targets(
+                tx,
+                task.area_id.as_deref(),
+                task.project_id.as_deref(),
+                task.goal_id.as_deref(),
+            )?;
 
             let saved = task_repo::insert_manual(tx, &task)?;
             let new_json = serde_json::to_string(&saved).ok();
@@ -119,7 +125,10 @@ impl TaskService {
                 || existing.priority != updated.priority
                 || existing.estimated_minutes != updated.estimated_minutes
                 || existing.notes != updated.notes
-                || existing.rollover_policy != updated.rollover_policy;
+                || existing.rollover_policy != updated.rollover_policy
+                || existing.area_id != updated.area_id
+                || existing.project_id != updated.project_id
+                || existing.goal_id != updated.goal_id;
 
             let scheduling_changed = existing.scheduled_date != updated.scheduled_date
                 || existing.planned_start != updated.planned_start
@@ -128,6 +137,25 @@ impl TaskService {
             if !ordinary_changed && !scheduling_changed {
                 return Ok(existing);
             }
+
+            crate::application::organization_service::validate_relationship_targets(
+                tx,
+                if updated.area_id != existing.area_id {
+                    updated.area_id.as_deref()
+                } else {
+                    None
+                },
+                if updated.project_id != existing.project_id {
+                    updated.project_id.as_deref()
+                } else {
+                    None
+                },
+                if updated.goal_id != existing.goal_id {
+                    updated.goal_id.as_deref()
+                } else {
+                    None
+                },
+            )?;
 
             let saved = task_repo::update_manual(tx, &updated)?;
 

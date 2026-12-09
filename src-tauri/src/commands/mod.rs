@@ -3,6 +3,7 @@ pub mod events;
 pub mod habits;
 pub mod inbox;
 pub mod notes;
+pub mod organization;
 pub mod recurrence;
 pub mod rollover;
 pub mod settings;

@@ -110,6 +110,13 @@ impl RecurrenceService {
                 version: 1,
             };
 
+            crate::application::organization_service::validate_relationship_targets(
+                tx,
+                def.area_id.as_deref(),
+                def.project_id.as_deref(),
+                def.goal_id.as_deref(),
+            )?;
+
             let created = recurrence_repo::insert_definition_and_rule(tx, &def, &rule)?;
             let clock_cfg = settings.clock_config()?;
             let horizon_days =
@@ -728,6 +735,33 @@ impl RecurrenceService {
             if let Some(mp) = input.missed_policy {
                 def.missed_policy = mp;
             }
+            if let Some(area_id) = input.area_id {
+                def.area_id = normalize_optional_text(area_id);
+            }
+            if let Some(project_id) = input.project_id {
+                def.project_id = normalize_optional_text(project_id);
+            }
+            if let Some(goal_id) = input.goal_id {
+                def.goal_id = normalize_optional_text(goal_id);
+            }
+            crate::application::organization_service::validate_relationship_targets(
+                tx,
+                if def.area_id != series.definition.area_id {
+                    def.area_id.as_deref()
+                } else {
+                    None
+                },
+                if def.project_id != series.definition.project_id {
+                    def.project_id.as_deref()
+                } else {
+                    None
+                },
+                if def.goal_id != series.definition.goal_id {
+                    def.goal_id.as_deref()
+                } else {
+                    None
+                },
+            )?;
             def.updated_at = now_iso.clone();
 
             if let Some(freq) = input.frequency {
@@ -836,6 +870,9 @@ impl RecurrenceService {
                     next_occ.planned_end = updated_def.planned_end.clone();
                     next_occ.estimated_minutes = updated_def.estimated_minutes;
                     next_occ.notes = updated_def.notes.clone();
+                    next_occ.area_id = updated_def.area_id.clone();
+                    next_occ.project_id = updated_def.project_id.clone();
+                    next_occ.goal_id = updated_def.goal_id.clone();
                     next_occ.updated_at = now_iso.clone();
 
                     let saved_occ = recurrence_repo::update_recurring_occurrence(tx, &next_occ)?;

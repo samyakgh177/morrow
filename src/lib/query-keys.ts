@@ -29,6 +29,13 @@ export const queryKeys = {
     includeDeleted = false,
   ) => ["habits", "logs", habitId, dateFrom ?? "", dateTo ?? "", includeDeleted] as const,
   habitActivity: (habitId: string) => ["habits", "activity", habitId] as const,
+  areas: ["areas"] as const,
+  goals: ["goals"] as const,
+  goalDetail: (goalId: string) => ["goals", "detail", goalId] as const,
+  milestones: ["milestones"] as const,
+  milestonesForGoal: (goalId: string) => ["milestones", "goal", goalId] as const,
+  projects: ["projects"] as const,
+  projectDetail: (projectId: string) => ["projects", "detail", projectId] as const,
 };
 
 export function queryRootsForDomain(domain: DataDomain): readonly (readonly string[])[] {
@@ -49,6 +56,14 @@ export function queryRootsForDomain(domain: DataDomain): readonly (readonly stri
       return [queryKeys.calendar];
     case "habits":
       return [queryKeys.habits];
+    case "areas":
+      return [queryKeys.areas];
+    case "goals":
+      return [queryKeys.goals];
+    case "milestones":
+      return [queryKeys.milestones, queryKeys.goals];
+    case "projects":
+      return [queryKeys.projects];
     default:
       return [[domain]];
   }
