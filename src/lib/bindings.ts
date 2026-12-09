@@ -8,6 +8,17 @@ import * as __TAURI_EVENT from "@tauri-apps/api/event";
 export const commands = {
 	getSettings: (options?: InvokeOptions) => __TAURI_INVOKE<AppSettings>("get_settings", undefined, options),
 	updateSettings: (input: UpdateSettingsInput_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<AppSettings>("update_settings", { input }, options),
+	createTask: (input: CreateTaskInput_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<TaskExecution_Serialize>("create_task", { input }, options),
+	getTask: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<TaskExecution_Serialize>("get_task", { id }, options),
+	listTasks: (filter: TaskFilter_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<TaskExecution_Serialize[]>("list_tasks", { filter }, options),
+	listTaskEvents: (taskId: string, options?: InvokeOptions) => __TAURI_INVOKE<TaskEvent_Serialize[]>("list_task_events", { taskId }, options),
+	updateTask: (input: UpdateTaskInput_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<TaskExecution_Serialize>("update_task", { input }, options),
+	setTaskStatus: (id: string, status: TaskStatus, options?: InvokeOptions) => __TAURI_INVOKE<TaskExecution_Serialize>("set_task_status", { id, status }, options),
+	rescheduleTask: (input: RescheduleTaskInput_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<TaskExecution_Serialize>("reschedule_task", { input }, options),
+	deleteTask: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("delete_task", { id }, options),
+	restoreTask: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<TaskExecution_Serialize>("restore_task", { id }, options),
+	duplicateTask: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<TaskExecution_Serialize>("duplicate_task", { id }, options),
+	reorderTasks: (taskIds: string[], options?: InvokeOptions) => __TAURI_INVOKE<null>("reorder_tasks", { taskIds }, options),
 };
 
 /** Events */
@@ -81,6 +92,37 @@ export type AppSettings = {
 
 export type CalendarView = "day" | "week" | "month";
 
+/**  Input for creating a new manual task. */
+export type CreateTaskInput = CreateTaskInput_Serialize | CreateTaskInput_Deserialize;
+
+/**  Input for creating a new manual task. */
+export type CreateTaskInput_Deserialize = {
+	title: string,
+	description?: string | null,
+	priority?: Priority | null,
+	scheduledDate?: string | null,
+	plannedStart?: string | null,
+	plannedEnd?: string | null,
+	estimatedMinutes?: number | null,
+	notes?: string | null,
+	rolloverPolicy?: RolloverPolicy | null,
+	sortOrder?: number | null,
+};
+
+/**  Input for creating a new manual task. */
+export type CreateTaskInput_Serialize = {
+	title: string,
+	description: string | null,
+	priority: Priority | null,
+	scheduledDate: string | null,
+	plannedStart: string | null,
+	plannedEnd: string | null,
+	estimatedMinutes: number | null,
+	notes: string | null,
+	rolloverPolicy: RolloverPolicy | null,
+	sortOrder: number | null,
+};
+
 /**  Emitted after every committed backend mutation so frontend queries invalidate cleanly. */
 export type DataChanged = {
 	domains: DataDomain[],
@@ -92,7 +134,7 @@ export type DataDomain = "tasks" | "recurrence" | "habits" | "calendar" | "inbox
  *  Machine-readable error codes exposed over Tauri IPC.
  *  Additional feature-specific variants are added when their milestones are implemented.
  */
-export type ErrorCode = "NOT_FOUND" | "VALIDATION" | "BACKUP_INVALID" | "DB_ERROR" | "MIGRATION_FAILED" | "IO_ERROR";
+export type ErrorCode = "NOT_FOUND" | "VALIDATION" | "INVALID_TRANSITION" | "BACKUP_INVALID" | "DB_ERROR" | "MIGRATION_FAILED" | "IO_ERROR";
 
 /**  User-safe error payload serialized across Tauri commands. */
 export type ErrorPayload = {
@@ -104,7 +146,145 @@ export type MissedPolicy = "keep_as_missed" | "skip" | "ask";
 
 export type Priority = "low" | "medium" | "high" | "urgent";
 
+/**  Input for rescheduling a manual task's date and/or planned times. */
+export type RescheduleTaskInput = RescheduleTaskInput_Serialize | RescheduleTaskInput_Deserialize;
+
+/**  Input for rescheduling a manual task's date and/or planned times. */
+export type RescheduleTaskInput_Deserialize = {
+	id: string,
+	scheduledDate?: string | null,
+	plannedStart?: string | null,
+	plannedEnd?: string | null,
+};
+
+/**  Input for rescheduling a manual task's date and/or planned times. */
+export type RescheduleTaskInput_Serialize = {
+	id: string,
+	scheduledDate: string | null,
+	plannedStart: string | null,
+	plannedEnd: string | null,
+};
+
 export type RolloverPolicy = "carry_forward" | "ask" | "never";
+
+/**  Immutable audit event record mapped to `task_events`. */
+export type TaskEvent = TaskEvent_Serialize | TaskEvent_Deserialize;
+
+export type TaskEventType = "created" | "updated" | "status_changed" | "rescheduled" | "carried_over" | "carry_dismissed" | "missed" | "skipped" | "timer_started" | "timer_stopped" | "manual_time_logged" | "linked_to_project" | "linked_to_goal" | "deleted" | "restored";
+
+/**  Immutable audit event record mapped to `task_events`. */
+export type TaskEvent_Deserialize = {
+	id: string,
+	taskExecutionId: string,
+	eventType: TaskEventType,
+	oldValue?: string | null,
+	newValue?: string | null,
+	occurredAt: string,
+	deviceId: string,
+};
+
+/**  Immutable audit event record mapped to `task_events`. */
+export type TaskEvent_Serialize = {
+	id: string,
+	taskExecutionId: string,
+	eventType: TaskEventType,
+	oldValue: string | null,
+	newValue: string | null,
+	occurredAt: string,
+	deviceId: string,
+};
+
+/**  Task occurrence entity mapped to `task_executions`. */
+export type TaskExecution = TaskExecution_Serialize | TaskExecution_Deserialize;
+
+/**  Task occurrence entity mapped to `task_executions`. */
+export type TaskExecution_Deserialize = {
+	id: string,
+	source: TaskSource,
+	title: string,
+	description?: string | null,
+	status: TaskStatus,
+	priority: Priority,
+	scheduledDate?: string | null,
+	originalDate?: string | null,
+	plannedStart?: string | null,
+	plannedEnd?: string | null,
+	estimatedMinutes?: number | null,
+	notes?: string | null,
+	rolloverPolicy: RolloverPolicy,
+	sortOrder: number,
+	completedAt?: string | null,
+	cancelledAt?: string | null,
+	recurringTaskId?: string | null,
+	planTaskId?: string | null,
+	planDaySessionId?: string | null,
+	areaId?: string | null,
+	projectId?: string | null,
+	goalId?: string | null,
+	snapshotPlanName?: string | null,
+	snapshotDayNumber?: number | null,
+	snapshotPhaseTitle?: string | null,
+	createdAt: string,
+	updatedAt: string,
+	deletedAt?: string | null,
+	version: number,
+};
+
+/**  Task occurrence entity mapped to `task_executions`. */
+export type TaskExecution_Serialize = {
+	id: string,
+	source: TaskSource,
+	title: string,
+	description: string | null,
+	status: TaskStatus,
+	priority: Priority,
+	scheduledDate: string | null,
+	originalDate: string | null,
+	plannedStart: string | null,
+	plannedEnd: string | null,
+	estimatedMinutes: number | null,
+	notes: string | null,
+	rolloverPolicy: RolloverPolicy,
+	sortOrder: number,
+	completedAt: string | null,
+	cancelledAt: string | null,
+	recurringTaskId: string | null,
+	planTaskId: string | null,
+	planDaySessionId: string | null,
+	areaId: string | null,
+	projectId: string | null,
+	goalId: string | null,
+	snapshotPlanName: string | null,
+	snapshotDayNumber: number | null,
+	snapshotPhaseTitle: string | null,
+	createdAt: string,
+	updatedAt: string,
+	deletedAt: string | null,
+	version: number,
+};
+
+/**  Query filter for listing tasks. */
+export type TaskFilter = TaskFilter_Serialize | TaskFilter_Deserialize;
+
+/**  Query filter for listing tasks. */
+export type TaskFilter_Deserialize = {
+	status?: TaskStatus | null,
+	scheduledDate?: string | null,
+	source?: TaskSource | null,
+	includeDeleted?: boolean | null,
+};
+
+/**  Query filter for listing tasks. */
+export type TaskFilter_Serialize = {
+	status: TaskStatus | null,
+	scheduledDate: string | null,
+	source: TaskSource | null,
+	includeDeleted: boolean | null,
+};
+
+export type TaskSource = "manual" | "plan" | "recurring";
+
+export type TaskStatus = "todo" | "in_progress" | "done" | "cancelled" | "missed" | "skipped";
 
 export type Theme = "dark" | "light" | "system";
 
@@ -159,6 +339,37 @@ export type UpdateSettingsInput_Serialize = {
 	defaultEventDurationMinutes: number | null,
 	autoBackupEnabled: boolean | null,
 	backupRetentionCount: number | null,
+};
+
+/**  Input for updating fields of an existing manual task. */
+export type UpdateTaskInput = UpdateTaskInput_Serialize | UpdateTaskInput_Deserialize;
+
+/**  Input for updating fields of an existing manual task. */
+export type UpdateTaskInput_Deserialize = {
+	id: string,
+	title?: string | null,
+	description?: string | null,
+	priority?: Priority | null,
+	scheduledDate?: string | null,
+	plannedStart?: string | null,
+	plannedEnd?: string | null,
+	estimatedMinutes?: number | null,
+	notes?: string | null,
+	rolloverPolicy?: RolloverPolicy | null,
+};
+
+/**  Input for updating fields of an existing manual task. */
+export type UpdateTaskInput_Serialize = {
+	id: string,
+	title: string | null,
+	description: string | null,
+	priority: Priority | null,
+	scheduledDate: string | null,
+	plannedStart: string | null,
+	plannedEnd: string | null,
+	estimatedMinutes: number | null,
+	notes: string | null,
+	rolloverPolicy: RolloverPolicy | null,
 };
 
 export type WeekStart = "monday" | "sunday" | "saturday";

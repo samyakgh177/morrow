@@ -11,10 +11,28 @@ use tauri_specta::{Builder, collect_commands, collect_events};
 use crate::app_state::AppState;
 use crate::commands::events::DataChanged;
 use crate::commands::settings::{get_settings, update_settings};
+use crate::commands::tasks::{
+    create_task, delete_task, duplicate_task, get_task, list_task_events, list_tasks,
+    reorder_tasks, reschedule_task, restore_task, set_task_status, update_task,
+};
 
 fn specta_builder() -> Builder<tauri::Wry> {
     Builder::<tauri::Wry>::new()
-        .commands(collect_commands![get_settings, update_settings])
+        .commands(collect_commands![
+            get_settings,
+            update_settings,
+            create_task,
+            get_task,
+            list_tasks,
+            list_task_events,
+            update_task,
+            set_task_status,
+            reschedule_task,
+            delete_task,
+            restore_task,
+            duplicate_task,
+            reorder_tasks,
+        ])
         .events(collect_events![DataChanged])
 }
 

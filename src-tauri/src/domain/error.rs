@@ -9,6 +9,7 @@ use thiserror::Error;
 pub enum ErrorCode {
     NotFound,
     Validation,
+    InvalidTransition,
     BackupInvalid,
     DbError,
     MigrationFailed,
@@ -32,6 +33,9 @@ pub enum AppError {
     Validation(String),
 
     #[error("{0}")]
+    InvalidTransition(String),
+
+    #[error("{0}")]
     BackupInvalid(String),
 
     #[error("A database error occurred.")]
@@ -51,6 +55,7 @@ impl AppError {
         match self {
             Self::NotFound(_) => ErrorCode::NotFound,
             Self::Validation(_) => ErrorCode::Validation,
+            Self::InvalidTransition(_) => ErrorCode::InvalidTransition,
             Self::BackupInvalid(_) => ErrorCode::BackupInvalid,
             Self::DbError(_) => ErrorCode::DbError,
             Self::MigrationFailed(_) => ErrorCode::MigrationFailed,
@@ -91,5 +96,8 @@ mod tests {
         let validation = AppError::Validation("Invalid timezone.".into()).to_payload();
         assert_eq!(validation.code, ErrorCode::Validation);
         assert_eq!(validation.message, "Invalid timezone.");
+
+        let transition = AppError::InvalidTransition("Cannot transition.".into()).to_payload();
+        assert_eq!(transition.code, ErrorCode::InvalidTransition);
     }
 }

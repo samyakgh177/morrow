@@ -2,15 +2,18 @@ use std::path::Path;
 use std::sync::Arc;
 
 use crate::application::settings_service::SettingsService;
+use crate::application::task_service::TaskService;
 use crate::domain::error::AppResult;
 use crate::infrastructure::clock::SystemClock;
 use crate::infrastructure::db::{Database, detect_system_iana_timezone};
+use crate::infrastructure::id::UuidV7Generator;
 
 /// Shared backend state managed by Tauri.
 pub struct AppState {
     pub db: Arc<Database>,
     pub clock: Arc<SystemClock>,
     pub settings_service: Arc<SettingsService>,
+    pub task_service: Arc<TaskService>,
 }
 
 impl AppState {
@@ -32,12 +35,15 @@ impl AppState {
             tz_detector,
         )?);
         let clock = Arc::new(SystemClock);
+        let ids = Arc::new(UuidV7Generator);
         let settings_service = Arc::new(SettingsService::new(Arc::clone(&db), clock.clone()));
+        let task_service = Arc::new(TaskService::new(Arc::clone(&db), clock.clone(), ids));
 
         Ok(Self {
             db,
             clock,
             settings_service,
+            task_service,
         })
     }
 }
