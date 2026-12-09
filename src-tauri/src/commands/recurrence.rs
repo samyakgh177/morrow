@@ -159,7 +159,7 @@ pub async fn delete_recurring_series(
         .await
         .map_err(|_| AppError::DbError(None).to_payload())?
         .map_err(|e| e.to_payload())?;
-    emit_recurrence_changed(&app, false, false);
+    emit_recurrence_changed(&app, true, false);
     Ok(())
 }
 

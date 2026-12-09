@@ -157,7 +157,10 @@ export function useEndSeriesMutation() {
   return useMutation({
     mutationFn: (recurringTaskId: string) => commands.endRecurringSeries(recurringTaskId),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: [...queryKeys.recurrence] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: [...queryKeys.recurrence] }),
+        queryClient.invalidateQueries({ queryKey: [...queryKeys.tasks] }),
+      ]);
     },
   });
 }

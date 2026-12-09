@@ -165,7 +165,8 @@ Any occurrence with `status = 'in_progress'`, terminal status, or **any** `task_
 4. **Series Lifecycle (`pause`, `resume`, `end`, `delete`):**
    - `pause`: sets `recurring_tasks.status = 'paused'` (stops generating new occurrences; existing occurrences remain).
    - `resume`: sets `recurring_tasks.status = 'active'` and runs horizon generation from `logical_today`.
-   - `end`: sets `recurring_tasks.status = 'ended'` (stops future generation; optionally cancels/keeps existing future `todo` occurrences — default: leaves existing occurrences intact, generates no new ones).
+   - `end`: sets `recurring_tasks.status = 'ended'` and records an `ended` lifecycle audit event; stops future generation and preserves **all** existing occurrences (past and future), time logs, and audit history unchanged.
+   - `delete`: soft-deletes `recurring_tasks` (`deleted_at`), records a `deleted` lifecycle audit event, preserves all past occurrences (`original_date < logical_today`), and atomically soft-deletes only future (`original_date >= logical_today`) `todo` occurrences with no `task_time_logs` rows whatsoever (including soft-deleted logs), recording `TaskEventType::Deleted` for each removed occurrence.
 
 ---
 

@@ -8,6 +8,7 @@ use uuid::Uuid;
 
 use morrow_lib::application::recurrence_service::RecurrenceService;
 use morrow_lib::application::rollover_service::RolloverService;
+use morrow_lib::application::task_service::TaskService;
 use morrow_lib::application::timer_service::TimerService;
 use morrow_lib::domain::clock::Clock;
 use morrow_lib::domain::id::IdGenerator;
@@ -16,7 +17,7 @@ use morrow_lib::domain::recurrence::{
     UpdateRecurringOccurrenceInput, UpdateRecurringSeriesInput,
 };
 use morrow_lib::domain::settings::{MissedPolicy, Priority};
-use morrow_lib::domain::task::TaskStatus;
+use morrow_lib::domain::task::{TaskEventType, TaskFilter, TaskStatus};
 use morrow_lib::domain::time_log::CreateManualTimeLogInput;
 use morrow_lib::infrastructure::db::Database;
 use morrow_lib::infrastructure::id::UuidV7Generator;
@@ -447,4 +448,349 @@ fn concurrent_evaluate_and_generate_is_idempotent() {
         .unwrap();
     // 8 past + 30 horizon = 38, zero duplicates.
     assert_eq!(occs.len(), 38);
+}
+
+#[test]
+fn end_series_preserves_all_occurrences_while_delete_series_cleans_only_future_work_free_todo_by_origin() {
+    use morrow_lib::domain::activity::ActivityEntityType;
+    use morrow_lib::infrastructure::sqlite_repos::activity_event_repo;
+
+    // 2026-12-09 03:30 UTC -> logical_today is 2026-12-08 (because default day_start_time is 04:00)
+    let t0 = Utc.with_ymd_and_hms(2026, 12, 9, 3, 30, 0).unwrap();
+    let (_dir, db, clock, recurrence, timer, _rollover) = setup("m4_end_delete_cleanup", t0);
+    let settings_svc = morrow_lib::application::settings_service::SettingsService::new(
+        Arc::clone(&db),
+        clock.clone(),
+    );
+    settings_svc
+        .update_settings(morrow_lib::domain::settings::UpdateSettingsInput {
+            timezone: Some("UTC".into()),
+            ..Default::default()
+        })
+        .unwrap();
+    let tasks_svc = TaskService::new(Arc::clone(&db), clock.clone(), Arc::new(UuidV7Generator));
+
+    // --- 1. End series (unbounded): preserves ALL existing occurrences & stops generation ---
+    let input_end = daily_input("End Preserves All", "2026-12-07", MissedPolicy::KeepAsMissed);
+    let ended_series = recurrence.create_recurring_task(input_end).unwrap();
+
+    let occs = recurrence
+        .list_occurrences_for_series(&ended_series.definition.id, false)
+        .unwrap();
+    let initial_count = occs.len();
+    assert!(initial_count >= 30);
+    recurrence
+        .set_occurrence_status(&occs[2].id, TaskStatus::InProgress)
+        .unwrap();
+    recurrence
+        .set_occurrence_status(&occs[3].id, TaskStatus::Done)
+        .unwrap();
+    let log = timer
+        .create_manual_time_log(CreateManualTimeLogInput {
+            task_execution_id: occs[4].id.clone(),
+            start_at: "2026-12-09T01:00:00.000Z".into(),
+            end_at: "2026-12-09T01:15:00.000Z".into(),
+            note: Some("work".into()),
+        })
+        .unwrap();
+    timer.delete_manual_time_log(&log.id, log.version).unwrap();
+
+    type TimeLogRow = (
+        String,
+        String,
+        Option<String>,
+        Option<i64>,
+        Option<String>,
+        Option<String>,
+        i32,
+    );
+    type TaskEventRow = (String, String, Option<String>, Option<String>, String);
+
+    let capture_snapshot = || {
+        let current_occs = recurrence
+            .list_occurrences_for_series(&ended_series.definition.id, true)
+            .unwrap();
+        current_occs
+            .into_iter()
+            .map(|o| {
+                let logs: Vec<TimeLogRow> = db
+                    .read(|tx| {
+                        let mut stmt = tx
+                            .prepare(
+                                "SELECT id, start_at, end_at, duration_seconds, note, deleted_at, version
+                                 FROM task_time_logs
+                                 WHERE task_execution_id = ?1
+                                 ORDER BY id ASC",
+                            )
+                            .unwrap();
+                        let rows = stmt
+                            .query_map([&o.id], |r| {
+                                Ok((
+                                    r.get(0)?,
+                                    r.get(1)?,
+                                    r.get(2)?,
+                                    r.get(3)?,
+                                    r.get(4)?,
+                                    r.get(5)?,
+                                    r.get(6)?,
+                                ))
+                            })
+                            .unwrap();
+                        Ok(rows.map(|r| r.unwrap()).collect())
+                    })
+                    .unwrap();
+                let events: Vec<TaskEventRow> = tasks_svc
+                    .list_task_events(&o.id)
+                    .unwrap()
+                    .into_iter()
+                    .map(|e| (e.id, e.event_type.as_str().to_string(), e.old_value, e.new_value, e.occurred_at))
+                    .collect();
+                (
+                    o.id,
+                    o.original_date,
+                    o.scheduled_date,
+                    o.status,
+                    o.version,
+                    logs,
+                    events,
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+
+    let snapshot_before = capture_snapshot();
+
+    let ended = recurrence.end_series(&ended_series.definition.id).unwrap();
+    assert_eq!(ended.definition.status, RecurringTaskStatus::Ended);
+
+    // Every existing occurrence, time log (active and soft-deleted), and task event is unchanged
+    assert_eq!(capture_snapshot(), snapshot_before);
+
+    // Advancing clock beyond the 30-day generation horizon and running evaluate_and_generate
+    // must NOT generate any new occurrences for the ended unbounded series
+    clock.advance(Duration::days(45));
+    recurrence.evaluate_and_generate().unwrap();
+    assert_eq!(
+        recurrence
+            .list_occurrences_for_series(&ended_series.definition.id, true)
+            .unwrap()
+            .len(),
+        initial_count
+    );
+
+    // Repeating end_series is idempotent and records only one "ended" lifecycle audit event
+    let _ = recurrence.end_series(&ended_series.definition.id).unwrap();
+    let end_events = db
+        .read(|tx| {
+            activity_event_repo::list_for_entity(
+                tx,
+                ActivityEntityType::RecurringTask.as_str(),
+                &ended_series.definition.id,
+            )
+        })
+        .unwrap();
+    assert_eq!(
+        end_events.iter().filter(|e| e.event_type == "ended").count(),
+        1
+    );
+
+    // Reset clock back to Dec 9 03:30 UTC (logical_today = 2026-12-08) for delete_series tests
+    *clock.now.lock().unwrap() = t0;
+
+    // --- 2. Delete series: original_date classification, time-log protection, rollback & idempotency ---
+    let mut input_del = daily_input("Delete Cleanup", "2026-12-07", MissedPolicy::KeepAsMissed);
+    input_del.max_occurrences = Some(6); // Dec 7, 8, 9, 10, 11, 12
+    let del_series = recurrence.create_recurring_task(input_del).unwrap();
+    let del_occs = recurrence
+        .list_occurrences_for_series(&del_series.definition.id, false)
+        .unwrap();
+    assert_eq!(del_occs.len(), 6);
+
+    // Reschedule past Dec 7 (< logical_today) to future Dec 15 -> MUST still be preserved (original_date = Dec 7)
+    recurrence
+        .update_occurrence(
+            serde_json::from_value(serde_json::json!({
+                "occurrenceId": del_occs[0].id,
+                "scheduledDate": "2026-12-15"
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+    // Reschedule future Dec 8 (>= logical_today) to past Dec 6 -> MUST still be soft-deleted (original_date = Dec 8)
+    recurrence
+        .update_occurrence(
+            serde_json::from_value(serde_json::json!({
+                "occurrenceId": del_occs[1].id,
+                "scheduledDate": "2026-12-06"
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+    // Dec 9: skipped -> preserved
+    recurrence
+        .set_occurrence_status(&del_occs[2].id, TaskStatus::Skipped)
+        .unwrap();
+    // Dec 10: future todo with soft-deleted time log -> preserved
+    let del_log = timer
+        .create_manual_time_log(CreateManualTimeLogInput {
+            task_execution_id: del_occs[3].id.clone(),
+            start_at: "2026-12-09T02:00:00.000Z".into(),
+            end_at: "2026-12-09T02:10:00.000Z".into(),
+            note: None,
+        })
+        .unwrap();
+    timer
+        .delete_manual_time_log(&del_log.id, del_log.version)
+        .unwrap();
+    // Dec 11: cancelled -> preserved; Dec 12: work-free future todo -> soft-deleted
+    recurrence
+        .set_occurrence_status(&del_occs[4].id, TaskStatus::Cancelled)
+        .unwrap();
+
+    // Inject a temporary trigger that fails TaskEventType::Deleted inserts to prove atomicity
+    db.transaction(|tx| {
+        tx.execute_batch(
+            "CREATE TRIGGER test_fail_deleted_event
+             BEFORE INSERT ON task_events
+             WHEN NEW.event_type = 'deleted'
+             BEGIN
+                 SELECT RAISE(ABORT, 'injected audit failure');
+             END;",
+        )
+        .unwrap();
+        Ok(())
+    })
+    .unwrap();
+
+    let failed_del = recurrence.delete_series(&del_series.definition.id);
+    assert!(failed_del.is_err());
+
+    // Series, activity_events, and all 6 occurrences must be rolled back atomically
+    let still_active = recurrence
+        .get_recurring_series(&del_series.definition.id)
+        .expect("series rolled back");
+    assert!(still_active.definition.deleted_at.is_none());
+    assert_eq!(
+        recurrence
+            .list_occurrences_for_series(&del_series.definition.id, false)
+            .unwrap()
+            .len(),
+        6
+    );
+    let del_events_rolled_back = db
+        .read(|tx| {
+            activity_event_repo::list_for_entity(
+                tx,
+                ActivityEntityType::RecurringTask.as_str(),
+                &del_series.definition.id,
+            )
+        })
+        .unwrap();
+    assert!(del_events_rolled_back.is_empty());
+
+    db.transaction(|tx| {
+        tx.execute_batch("DROP TRIGGER test_fail_deleted_event;").unwrap();
+        Ok(())
+    })
+    .unwrap();
+
+    recurrence.delete_series(&del_series.definition.id).unwrap();
+    let after_del: Vec<_> = tasks_svc
+        .list_tasks(TaskFilter::default())
+        .unwrap()
+        .into_iter()
+        .filter(|t| t.recurring_task_id.as_deref() == Some(del_series.definition.id.as_str()))
+        .collect();
+    let mut after_del_dates: Vec<&str> = after_del
+        .iter()
+        .map(|t| t.original_date.as_deref().unwrap())
+        .collect();
+    after_del_dates.sort();
+    // Preserved: Dec 7 (past original_date despite future scheduled_date), Dec 9 (skipped),
+    // Dec 10 (soft-deleted time log), Dec 11 (cancelled).
+    // Soft-deleted: Dec 8 (future original_date despite past scheduled_date) & Dec 12.
+    assert_eq!(
+        after_del_dates,
+        vec!["2026-12-07", "2026-12-09", "2026-12-10", "2026-12-11"]
+    );
+    assert!(
+        tasks_svc
+            .list_task_events(&del_occs[1].id)
+            .unwrap()
+            .iter()
+            .any(|e| e.event_type == TaskEventType::Deleted)
+    );
+    assert!(
+        tasks_svc
+            .list_task_events(&del_occs[5].id)
+            .unwrap()
+            .iter()
+            .any(|e| e.event_type == TaskEventType::Deleted)
+    );
+
+    // Repeating delete_series is safe and does not duplicate activity or task deletion events
+    recurrence.delete_series(&del_series.definition.id).unwrap();
+    let del_events = db
+        .read(|tx| {
+            activity_event_repo::list_for_entity(
+                tx,
+                ActivityEntityType::RecurringTask.as_str(),
+                &del_series.definition.id,
+            )
+        })
+        .unwrap();
+    assert_eq!(
+        del_events.iter().filter(|e| e.event_type == "deleted").count(),
+        1
+    );
+
+    // Advancing clock and running evaluate_and_generate never regenerates deleted series occurrences
+    clock.advance(Duration::days(10));
+    recurrence.evaluate_and_generate().unwrap();
+    let all_including_deleted = recurrence
+        .list_occurrences_for_series(&del_series.definition.id, true)
+        .unwrap();
+    assert_eq!(all_including_deleted.len(), 6);
+}
+
+#[test]
+fn concurrent_evaluate_and_delete_series_produces_no_partial_writes_or_duplicates() {
+    use std::sync::Barrier;
+
+    let t0 = Utc.with_ymd_and_hms(2026, 12, 10, 10, 0, 0).unwrap();
+    let (_dir, db, clock, recurrence, _timer, _rollover) = setup("m4_race_del", t0);
+    let tasks_svc = TaskService::new(Arc::clone(&db), clock, Arc::new(UuidV7Generator));
+    let series = recurrence
+        .create_recurring_task(daily_input("Race", "2026-12-10", MissedPolicy::KeepAsMissed))
+        .unwrap();
+
+    let recurrence = Arc::new(recurrence);
+    let barrier = Arc::new(Barrier::new(2));
+    let r1 = Arc::clone(&recurrence);
+    let r2 = Arc::clone(&recurrence);
+    let b1 = Arc::clone(&barrier);
+    let b2 = Arc::clone(&barrier);
+    let sid = series.definition.id.clone();
+
+    let h1 = std::thread::spawn(move || {
+        b1.wait();
+        r1.evaluate_and_generate()
+    });
+    let h2 = std::thread::spawn(move || {
+        b2.wait();
+        r2.delete_series(&sid)
+    });
+
+    h1.join().unwrap().unwrap();
+    h2.join().unwrap().unwrap();
+
+    // After both finish, series is deleted and no active future todo occurrences remain
+    assert!(recurrence.get_recurring_series(&series.definition.id).is_err());
+    let active_tasks: Vec<_> = tasks_svc
+        .list_tasks(TaskFilter::default())
+        .unwrap()
+        .into_iter()
+        .filter(|t| t.recurring_task_id.as_deref() == Some(series.definition.id.as_str()))
+        .collect();
+    assert!(active_tasks.is_empty());
 }

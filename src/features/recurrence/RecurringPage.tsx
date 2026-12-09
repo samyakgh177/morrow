@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Pause, Pencil, Play, Plus, Repeat, Square, Trash2 } from "lucide-react";
-import type { RecurringSeriesView, RecurringTaskStatus } from "../../lib/bindings";
+import type { RecurringSeriesView, RecurringTask, RecurringTaskStatus } from "../../lib/bindings";
 import { getErrorMessage } from "../../lib/errors";
 import { useUiStore } from "../../stores/ui-store";
+import { useModalFocusTrap } from "../timer/useModalFocusTrap";
 import {
   useDeleteSeriesMutation,
   useEndSeriesMutation,
@@ -39,6 +40,10 @@ function describeRule(series: RecurringSeriesView): string {
 export function RecurringPage() {
   const [statusFilter, setStatusFilter] = useState<RecurringTaskStatus | "all">("all");
   const [actionError, setActionError] = useState<string | null>(null);
+  const [deletingSeries, setDeletingSeries] = useState<RecurringTask | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const deleteDialogRef = useRef<HTMLDivElement>(null);
+  const cancelDeleteBtnRef = useRef<HTMLButtonElement>(null);
   const openRecurringModal = useUiStore((s) => s.openRecurringModal);
 
   const {
@@ -57,6 +62,17 @@ export function RecurringPage() {
     resumeMutation.isPending ||
     endMutation.isPending ||
     deleteMutation.isPending;
+
+  useModalFocusTrap({
+    isOpen: deletingSeries !== null,
+    isBusy: deleteMutation.isPending,
+    onClose: () => {
+      setDeletingSeries(null);
+      setDeleteError(null);
+    },
+    containerRef: deleteDialogRef,
+    initialFocusRef: cancelDeleteBtnRef,
+  });
 
   const runAction = async (fn: () => Promise<unknown>, fallback: string) => {
     setActionError(null);
@@ -228,12 +244,10 @@ export function RecurringPage() {
                     <button
                       type="button"
                       disabled={isBusy}
-                      onClick={() =>
-                        runAction(
-                          () => deleteMutation.mutateAsync(definition.id),
-                          "Failed to delete series.",
-                        )
-                      }
+                      onClick={() => {
+                        setDeleteError(null);
+                        setDeletingSeries(definition);
+                      }}
                       aria-label={`Delete "${definition.title}"`}
                       title="Delete series"
                       className="rounded-md p-1.5 text-[var(--text-secondary)] hover:bg-red-500/10 hover:text-red-600"
@@ -246,6 +260,79 @@ export function RecurringPage() {
             );
           })}
         </ul>
+      )}
+
+      {deletingSeries && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget && !deleteMutation.isPending) {
+              setDeletingSeries(null);
+              setDeleteError(null);
+            }
+          }}
+        >
+          <div
+            ref={deleteDialogRef}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Delete recurring series"
+            tabIndex={-1}
+            className="w-full max-w-md space-y-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 shadow-2xl"
+          >
+            <h2 className="text-base font-semibold text-[var(--text-primary)]">
+              Delete &ldquo;{deletingSeries.title}&rdquo;?
+            </h2>
+            <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
+              Eligibility uses each occurrence&apos;s <strong>original recurrence date</strong>, not
+              its current scheduled date. Past original occurrences are preserved even if
+              rescheduled into the future. Eligible future unworked{" "}
+              <code className="rounded bg-[var(--bg-muted)] px-1 py-0.5">todo</code> occurrences
+              are removed, while future occurrences with time logs or other work history (in
+              progress, completed, skipped, missed, or cancelled) are preserved.
+            </p>
+
+            {deleteError && (
+              <div
+                role="alert"
+                className="rounded-lg border border-red-400/50 bg-red-500/10 px-3 py-2 text-xs text-red-700 dark:text-red-300"
+              >
+                {deleteError}
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2">
+              <button
+                ref={cancelDeleteBtnRef}
+                type="button"
+                disabled={deleteMutation.isPending}
+                onClick={() => {
+                  setDeletingSeries(null);
+                  setDeleteError(null);
+                }}
+                className="rounded-lg border border-[var(--border-subtle)] px-3 py-1.5 text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-muted)] disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deleteMutation.isPending}
+                onClick={async () => {
+                  setDeleteError(null);
+                  try {
+                    await deleteMutation.mutateAsync(deletingSeries.id);
+                    setDeletingSeries(null);
+                  } catch (err) {
+                    setDeleteError(getErrorMessage(err, "Failed to delete series."));
+                  }
+                }}
+                className="rounded-lg bg-red-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-red-700 disabled:opacity-50"
+              >
+                {deleteMutation.isPending ? "Deleting…" : "Confirm Delete"}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </section>
   );

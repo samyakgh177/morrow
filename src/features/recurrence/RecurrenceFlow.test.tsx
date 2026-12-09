@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AppShell } from "../../app/layout/AppShell";
 import type {
@@ -237,9 +237,53 @@ describe("Gate 4B Recurring Tasks UI", () => {
       expect(mockCommands.endRecurringSeries).toHaveBeenCalledWith("rt-1");
     });
 
-    fireEvent.click(screen.getByRole("button", { name: 'Delete "Morning Review"' }));
+    const deleteTrigger = screen.getByRole("button", { name: 'Delete "Morning Review"' });
+    deleteTrigger.focus();
+    fireEvent.click(deleteTrigger);
+    const deleteDialog = await screen.findByRole("dialog", { name: "Delete recurring series" });
+    expect(deleteDialog).toHaveTextContent(/original recurrence date/i);
+    expect(deleteDialog).toHaveTextContent(/Past original occurrences are preserved/i);
+    expect(deleteDialog).toHaveTextContent(/unworked.*todo.*removed/i);
+    expect(deleteDialog).toHaveTextContent(/time logs or other work history.*preserved/i);
+
+    const cancelBtn = within(deleteDialog).getByRole("button", { name: "Cancel" });
+    const confirmBtn = within(deleteDialog).getByRole("button", { name: "Confirm Delete" });
+
+    // Focus moves into the dialog (Cancel button)
+    await waitFor(() => {
+      expect(cancelBtn).toHaveFocus();
+    });
+
+    // Tab and Shift+Tab trap focus inside the dialog
+    fireEvent.keyDown(document, { key: "Tab" });
+    cancelBtn.focus();
+    fireEvent.keyDown(document, { key: "Tab", shiftKey: true });
+    expect(confirmBtn).toHaveFocus();
+    fireEvent.keyDown(document, { key: "Tab" });
+    expect(cancelBtn).toHaveFocus();
+
+    // Escape closes the dialog and restores focus to the triggering button
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("dialog", { name: "Delete recurring series" }),
+      ).not.toBeInTheDocument();
+    });
+    await waitFor(() => {
+      expect(deleteTrigger).toHaveFocus();
+    });
+
+    // Reopen and confirm deletion
+    fireEvent.click(deleteTrigger);
+    const deleteDialog2 = await screen.findByRole("dialog", { name: "Delete recurring series" });
+    fireEvent.click(within(deleteDialog2).getByRole("button", { name: "Confirm Delete" }));
     await waitFor(() => {
       expect(mockCommands.deleteRecurringSeries).toHaveBeenCalledWith("rt-1");
+    });
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("dialog", { name: "Delete recurring series" }),
+      ).not.toBeInTheDocument();
     });
   });
 
@@ -538,5 +582,143 @@ describe("Gate 4B Recurring Tasks UI", () => {
         }),
       );
     });
+  });
+
+  it("invalidates both recurrence and tasks queries when ending or deleting a recurring series", async () => {
+    const s1 = makeSeries();
+    mockCommands.listRecurringSeries.mockResolvedValue([s1]);
+    mockCommands.endRecurringSeries.mockResolvedValue({
+      ...s1,
+      definition: { ...s1.definition, status: "ended" },
+    });
+    mockCommands.deleteRecurringSeries
+      .mockRejectedValueOnce(new Error("Delete series failed"))
+      .mockResolvedValueOnce(undefined);
+
+    const client = makeClient();
+    const invalidateSpy = vi.spyOn(client, "invalidateQueries");
+
+    render(
+      <QueryClientProvider client={client}>
+        <RecurringPage />
+      </QueryClientProvider>,
+    );
+
+    await screen.findByText("Morning Review");
+
+    fireEvent.click(screen.getByRole("button", { name: 'End "Morning Review"' }));
+    await waitFor(() => {
+      expect(mockCommands.endRecurringSeries).toHaveBeenCalledWith("rt-1");
+    });
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: [...queryKeys.recurrence] });
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: [...queryKeys.tasks] });
+
+    invalidateSpy.mockClear();
+
+    fireEvent.click(screen.getByRole("button", { name: 'Delete "Morning Review"' }));
+    const dialog = await screen.findByRole("dialog", { name: "Delete recurring series" });
+
+    // First attempt fails -> surfaces error and keeps dialog open
+    fireEvent.click(within(dialog).getByRole("button", { name: "Confirm Delete" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Delete series failed");
+    expect(screen.getByRole("dialog", { name: "Delete recurring series" })).toBeInTheDocument();
+
+    // Retry succeeds -> closes dialog and invalidates recurrence + tasks queries
+    fireEvent.click(within(dialog).getByRole("button", { name: "Confirm Delete" }));
+    await waitFor(() => {
+      expect(mockCommands.deleteRecurringSeries).toHaveBeenCalledTimes(2);
+    });
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("dialog", { name: "Delete recurring series" }),
+      ).not.toBeInTheDocument();
+    });
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: [...queryKeys.recurrence] });
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: [...queryKeys.tasks] });
+  });
+
+  it("prevents Escape, Cancel, and backdrop dismissal while deletion is pending, then closes on resolve", async () => {
+    const s1 = makeSeries();
+    mockCommands.listRecurringSeries.mockResolvedValue([s1]);
+
+    let resolveDelete!: () => void;
+    mockCommands.deleteRecurringSeries.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveDelete = resolve;
+        }),
+    );
+
+    const client = makeClient();
+    render(
+      <QueryClientProvider client={client}>
+        <RecurringPage />
+      </QueryClientProvider>,
+    );
+
+    await screen.findByText("Morning Review");
+    fireEvent.click(screen.getByRole("button", { name: 'Delete "Morning Review"' }));
+    const dialog = await screen.findByRole("dialog", { name: "Delete recurring series" });
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Confirm Delete" }));
+
+    // Pending state: buttons disabled, Escape / Cancel / backdrop click cannot dismiss
+    const pendingBtn = await within(dialog).findByRole("button", { name: "Deleting…" });
+    expect(pendingBtn).toBeDisabled();
+    const cancelBtn = within(dialog).getByRole("button", { name: "Cancel" });
+    expect(cancelBtn).toBeDisabled();
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    fireEvent.click(cancelBtn);
+    fireEvent.mouseDown(dialog.parentElement!);
+
+    expect(screen.getByRole("dialog", { name: "Delete recurring series" })).toBeInTheDocument();
+
+    // Resolve the deferred promise -> dialog closes
+    await act(async () => {
+      resolveDelete();
+    });
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("dialog", { name: "Delete recurring series" }),
+      ).not.toBeInTheDocument();
+    });
+  });
+
+  it("redirects Tab and Shift+Tab focus from a background control back into the Delete Series dialog", async () => {
+    const s1 = makeSeries();
+    mockCommands.listRecurringSeries.mockResolvedValue([s1]);
+
+    const client = makeClient();
+    render(
+      <QueryClientProvider client={client}>
+        <RecurringPage />
+      </QueryClientProvider>,
+    );
+
+    await screen.findByText("Morning Review");
+    fireEvent.click(screen.getByRole("button", { name: 'Delete "Morning Review"' }));
+    const dialog = await screen.findByRole("dialog", { name: "Delete recurring series" });
+    const cancelBtn = within(dialog).getByRole("button", { name: "Cancel" });
+    const confirmBtn = within(dialog).getByRole("button", { name: "Confirm Delete" });
+
+    await waitFor(() => {
+      expect(cancelBtn).toHaveFocus();
+    });
+
+    const backgroundBtn = screen.getByRole("button", { name: 'Pause "Morning Review"' });
+    backgroundBtn.focus();
+    expect(backgroundBtn).toHaveFocus();
+
+    fireEvent.keyDown(document, { key: "Tab" });
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    expect(cancelBtn).toHaveFocus();
+
+    backgroundBtn.focus();
+    expect(backgroundBtn).toHaveFocus();
+
+    fireEvent.keyDown(document, { key: "Tab", shiftKey: true });
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    expect(confirmBtn).toHaveFocus();
   });
 });

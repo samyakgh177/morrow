@@ -5,6 +5,7 @@ use chrono::{DateTime, Duration, Utc};
 use serde::Serialize;
 
 use crate::application::timer_ops;
+use crate::domain::activity::{ActivityEntityType, ActivityEvent};
 use crate::domain::clock::{Clock, compute_logical_day, format_utc_ms};
 use crate::domain::error::{AppError, AppResult};
 use crate::domain::id::IdGenerator;
@@ -24,7 +25,7 @@ use crate::domain::task::{
 };
 use crate::infrastructure::db::Database;
 use crate::infrastructure::sqlite_repos::{
-    recurrence_repo, settings_repo, task_event_repo, task_repo,
+    activity_event_repo, recurrence_repo, settings_repo, task_event_repo, task_repo,
 };
 
 #[derive(Serialize)]
@@ -293,14 +294,116 @@ impl RecurrenceService {
     }
 
     pub fn end_series(&self, recurring_task_id: &str) -> AppResult<RecurringSeriesView> {
-        self.set_series_status(recurring_task_id, RecurringTaskStatus::Ended)
+        self.db.transaction(|tx| {
+            let now_utc = self.clock.now_utc();
+            let now_iso = format_utc_ms(now_utc);
+            let settings = settings_repo::get(tx)?;
+
+            let mut series = recurrence_repo::get_series(tx, recurring_task_id, false)?;
+            if series.definition.status == RecurringTaskStatus::Ended {
+                return Ok(series);
+            }
+
+            let old_status = series.definition.status.as_str().to_string();
+            series.definition.status = RecurringTaskStatus::Ended;
+            series.definition.updated_at = now_iso.clone();
+            let updated_def = recurrence_repo::update_definition(tx, &series.definition)?;
+            series.definition = updated_def;
+
+            activity_event_repo::insert(
+                tx,
+                &ActivityEvent {
+                    id: self.ids.next_id().to_string(),
+                    entity_type: ActivityEntityType::RecurringTask.as_str().to_string(),
+                    entity_id: series.definition.id.clone(),
+                    event_type: "ended".to_string(),
+                    old_value: Some(old_status),
+                    new_value: Some(RecurringTaskStatus::Ended.as_str().to_string()),
+                    occurred_at: now_iso,
+                    device_id: settings.device_id,
+                },
+            )?;
+
+            Ok(series)
+        })
     }
 
     pub fn delete_series(&self, recurring_task_id: &str) -> AppResult<()> {
         self.db.transaction(|tx| {
-            let now_iso = format_utc_ms(self.clock.now_utc());
-            recurrence_repo::soft_delete_series(tx, recurring_task_id, &now_iso)
+            let now_utc = self.clock.now_utc();
+            let now_iso = format_utc_ms(now_utc);
+            let settings = settings_repo::get(tx)?;
+            let logical_today = settings
+                .clock_config()?
+                .logical_day(now_utc)
+                .format("%Y-%m-%d")
+                .to_string();
+
+            let existing = recurrence_repo::get_series(tx, recurring_task_id, true)?;
+            if existing.definition.deleted_at.is_some() {
+                return Ok(());
+            }
+
+            recurrence_repo::soft_delete_series(tx, recurring_task_id, &now_iso)?;
+            activity_event_repo::insert(
+                tx,
+                &ActivityEvent {
+                    id: self.ids.next_id().to_string(),
+                    entity_type: ActivityEntityType::RecurringTask.as_str().to_string(),
+                    entity_id: recurring_task_id.to_string(),
+                    event_type: "deleted".to_string(),
+                    old_value: Some(existing.definition.status.as_str().to_string()),
+                    new_value: None,
+                    occurred_at: now_iso.clone(),
+                    device_id: settings.device_id.clone(),
+                },
+            )?;
+
+            self.soft_delete_future_work_free_occurrences_by_origin_in_tx(
+                tx,
+                recurring_task_id,
+                &logical_today,
+                &now_iso,
+                &settings.device_id,
+            )?;
+            Ok(())
         })
+    }
+
+    fn soft_delete_future_work_free_occurrences_by_origin_in_tx(
+        &self,
+        tx: &rusqlite::Transaction<'_>,
+        recurring_task_id: &str,
+        cutoff_date: &str,
+        now_iso: &str,
+        device_id: &str,
+    ) -> AppResult<()> {
+        let occurrences = recurrence_repo::list_future_work_free_todo_occurrences_by_origin(
+            tx,
+            recurring_task_id,
+            cutoff_date,
+        )?;
+        for occ in occurrences {
+            recurrence_repo::soft_delete_recurring_occurrence(
+                tx,
+                &occ.id,
+                occ.version,
+                now_iso,
+            )?;
+            task_event_repo::insert(
+                tx,
+                &TaskEvent {
+                    id: self.ids.next_id().to_string(),
+                    task_execution_id: occ.id,
+                    event_type: TaskEventType::Deleted,
+                    old_value: Some(occ.status.as_str().to_string()),
+                    new_value: None,
+                    occurred_at: now_iso.to_string(),
+                    device_id: device_id.to_string(),
+                },
+            )?;
+        }
+        Ok(())
     }
 
     fn set_series_status(

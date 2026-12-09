@@ -533,6 +533,41 @@ pub fn list_future_work_free_todo_occurrences(
     Ok(out)
 }
 
+/// Lists future `todo` occurrences classified by `original_date >= cutoff_date` with NO
+/// `task_time_logs` rows whatsoever (regardless of `deleted_at` status).
+pub fn list_future_work_free_todo_occurrences_by_origin(
+    conn: &Connection,
+    recurring_task_id: &str,
+    cutoff_date: &str,
+) -> AppResult<Vec<TaskExecution>> {
+    let sql = format!(
+        "SELECT {TE_COLS}
+         FROM task_executions te
+         WHERE te.source = 'recurring'
+           AND te.recurring_task_id = ?1
+           AND te.deleted_at IS NULL
+           AND te.original_date >= ?2
+           AND te.status = 'todo'
+           AND NOT EXISTS (
+               SELECT 1 FROM task_time_logs ttl
+               WHERE ttl.task_execution_id = te.id
+           )
+         ORDER BY te.original_date ASC, te.id ASC"
+    );
+    let mut stmt = conn.prepare(&sql).map_err(map_sqlite_error)?;
+    let mapped = stmt
+        .query_map(params![recurring_task_id, cutoff_date], |r| {
+            row_to_task_execution(r, 0)
+        })
+        .map_err(map_sqlite_error)?;
+
+    let mut out = Vec::new();
+    for item in mapped {
+        out.push(item.map_err(map_sqlite_error)??);
+    }
+    Ok(out)
+}
+
 /// Lists active non-deleted occurrences for a recurring series.
 pub fn list_occurrences_for_series(
     conn: &Connection,
