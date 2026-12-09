@@ -251,4 +251,85 @@ describe("NotesPage", () => {
       expect(commands.restoreNote).toHaveBeenCalledWith("note-1");
     });
   });
+
+  it("preserves unsaved Markdown drafts across pin and query refetch while updating on note switch and save", async () => {
+    const user = userEvent.setup();
+    const note1 = makeNote({
+      id: "note-1",
+      title: "First Note",
+      body: "# Persisted first body",
+      isPinned: false,
+    });
+    const note2 = makeNote({
+      id: "note-2",
+      title: "Second Note",
+      body: "# Persisted second body",
+      isPinned: false,
+    });
+
+    let serverNotes = [note1, note2];
+    vi.mocked(commands.listNotes).mockImplementation(async () =>
+      serverNotes.map((n) => ({ ...n })),
+    );
+    vi.mocked(commands.setNotePinned).mockImplementation(async (id, isPinned) => {
+      serverNotes = serverNotes.map((n) =>
+        n.id === id ? { ...n, isPinned, version: n.version + 1 } : n,
+      );
+      return serverNotes.find((n) => n.id === id)!;
+    });
+    vi.mocked(commands.updateNote).mockImplementation(async (input) => {
+      serverNotes = serverNotes.map((n) =>
+        n.id === input.id
+          ? {
+              ...n,
+              title: input.title ?? n.title,
+              body: input.body ?? n.body,
+              version: n.version + 1,
+            }
+          : n,
+      );
+      return serverNotes.find((n) => n.id === input.id)!;
+    });
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <AppProviders queryClient={client} enableRolloverLifecycle={false}>
+        <NotesPage />
+      </AppProviders>,
+    );
+
+    const bodyBox = await screen.findByLabelText("Edit note Markdown source");
+    expect(bodyBox).toHaveValue("# Persisted first body");
+
+    // 1. Edit Markdown without saving
+    await user.clear(bodyBox);
+    await user.type(bodyBox, "# Unsaved local draft");
+    expect(bodyBox).toHaveValue("# Unsaved local draft");
+
+    // 2. Pin note -> invalidates and refetches listNotes with server's persisted old body
+    await user.click(screen.getByRole("button", { name: "Pin" }));
+
+    // 3. Pin state updates to Unpin AND unsaved Markdown draft is NOT overwritten
+    expect(await screen.findByRole("button", { name: "Unpin" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Edit note Markdown source")).toHaveValue("# Unsaved local draft");
+
+    // 4. Selecting a different note initializes the second note's content
+    await user.click(screen.getByRole("button", { name: /Second Note/i }));
+    expect(await screen.findByLabelText("Edit note Markdown source")).toHaveValue(
+      "# Persisted second body",
+    );
+
+    // 5. Editing and saving updates the baseline cleanly
+    const secondBodyBox = screen.getByLabelText("Edit note Markdown source");
+    await user.clear(secondBodyBox);
+    await user.type(secondBodyBox, "# Saved second body");
+    await user.click(screen.getByRole("button", { name: "Save Note" }));
+
+    await waitFor(() => {
+      expect(commands.updateNote).toHaveBeenCalledWith(
+        expect.objectContaining({ id: "note-2", body: "# Saved second body" }),
+      );
+    });
+    expect(screen.getByLabelText("Edit note Markdown source")).toHaveValue("# Saved second body");
+  });
 });

@@ -161,4 +161,76 @@ describe("QuickCaptureModal", () => {
     });
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["inbox"] });
   });
+
+  it("traps Tab and Shift+Tab focus, blocks background focus, restores invoking focus on close, and handles repeated open/close", async () => {
+    const user = userEvent.setup();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+    function TestHarness() {
+      const openQuickCapture = useUiStore((s) => s.openQuickCapture);
+      return (
+        <>
+          <button type="button" onClick={openQuickCapture}>
+            Open Quick Capture Trigger
+          </button>
+          <button type="button">Background Control</button>
+          <QuickCaptureModal />
+        </>
+      );
+    }
+
+    render(
+      <AppProviders queryClient={client} enableRolloverLifecycle={false}>
+        <TestHarness />
+      </AppProviders>,
+    );
+
+    const trigger = screen.getByRole("button", { name: "Open Quick Capture Trigger" });
+    const backgroundBtn = screen.getByRole("button", { name: "Background Control" });
+
+    // 1. Open from invoking button -> focuses Title input inside dialog
+    trigger.focus();
+    await user.click(trigger);
+    await screen.findByRole("dialog");
+    await waitFor(() => {
+      expect(screen.getByLabelText("Title")).toHaveFocus();
+    });
+
+    const closeBtn = screen.getByRole("button", { name: "Close Quick Capture" });
+    const saveBtn = screen.getByRole("button", { name: "Save to Inbox" });
+
+    // 2. Tab from last focusable wraps to first focusable
+    saveBtn.focus();
+    expect(saveBtn).toHaveFocus();
+    fireEvent.keyDown(saveBtn, { key: "Tab" });
+    expect(closeBtn).toHaveFocus();
+
+    // 3. Shift+Tab from first focusable wraps to last focusable
+    fireEvent.keyDown(closeBtn, { key: "Tab", shiftKey: true });
+    expect(saveBtn).toHaveFocus();
+
+    // 4. Focus cannot escape to background controls while modal is open
+    backgroundBtn.focus();
+    expect(backgroundBtn).not.toHaveFocus();
+    expect(screen.getByRole("dialog")).toContainElement(document.activeElement as HTMLElement);
+
+    // 5. Closing via Escape restores focus to the invoking trigger button
+    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+    expect(trigger).toHaveFocus();
+
+    // 6. Reopening and closing repeatedly does not leak listeners or break focus restoration
+    await user.click(trigger);
+    await screen.findByRole("dialog");
+    await waitFor(() => {
+      expect(screen.getByLabelText("Title")).toHaveFocus();
+    });
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+    expect(trigger).toHaveFocus();
+  });
 });

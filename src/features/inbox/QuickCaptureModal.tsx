@@ -17,12 +17,33 @@ const quickCaptureSchema = z.object({
 
 type QuickCaptureFormValues = z.infer<typeof quickCaptureSchema>;
 
+function getFocusableElements(container: HTMLElement): HTMLElement[] {
+  const selector = [
+    "button:not([disabled])",
+    "a[href]",
+    "input:not([disabled])",
+    "select:not([disabled])",
+    "textarea:not([disabled])",
+    '[tabindex]:not([tabindex="-1"])',
+  ].join(",");
+
+  return Array.from(container.querySelectorAll<HTMLElement>(selector)).filter(
+    (el) =>
+      el.getAttribute("aria-hidden") !== "true" &&
+      !el.closest("[hidden]") &&
+      !el.hasAttribute("disabled"),
+  );
+}
+
 export function QuickCaptureModal() {
   const isOpen = useUiStore((s) => s.quickCaptureOpen);
   const closeQuickCapture = useUiStore((s) => s.closeQuickCapture);
   const openQuickCapture = useUiStore((s) => s.openQuickCapture);
   const captureMutation = useCaptureInboxMutation();
   const titleInputRef = useRef<HTMLInputElement | null>(null);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+  const wasOpenRef = useRef(false);
 
   const {
     register,
@@ -45,9 +66,43 @@ export function QuickCaptureModal() {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.defaultPrevented) return;
-      if (e.key === "Escape" && isOpen) {
+
+      if (isOpen && e.key === "Escape") {
         e.preventDefault();
         closeQuickCapture();
+        return;
+      }
+
+      if (isOpen && e.key === "Tab") {
+        const container = dialogRef.current;
+        if (!container) return;
+
+        const focusables = getFocusableElements(container);
+        if (focusables.length === 0) {
+          e.preventDefault();
+          container.focus();
+          return;
+        }
+
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        const active = document.activeElement;
+
+        if (!(active instanceof Node) || !container.contains(active)) {
+          e.preventDefault();
+          (e.shiftKey ? last : first).focus();
+          return;
+        }
+
+        if (e.shiftKey) {
+          if (active === first || active === container) {
+            e.preventDefault();
+            last.focus();
+          }
+        } else if (active === last) {
+          e.preventDefault();
+          first.focus();
+        }
         return;
       }
 
@@ -74,12 +129,46 @@ export function QuickCaptureModal() {
   }, [isOpen, openQuickCapture, closeQuickCapture]);
 
   useEffect(() => {
-    if (isOpen) {
+    if (!isOpen) return undefined;
+
+    const onFocusIn = (e: FocusEvent) => {
+      const container = dialogRef.current;
+      if (!container) return;
+      if (e.target instanceof Node && !container.contains(e.target)) {
+        const focusables = getFocusableElements(container);
+        (focusables[0] ?? container).focus();
+      }
+    };
+
+    document.addEventListener("focusin", onFocusIn);
+    return () => document.removeEventListener("focusin", onFocusIn);
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (isOpen && !wasOpenRef.current) {
+      wasOpenRef.current = true;
+      previousFocusRef.current =
+        document.activeElement instanceof HTMLElement ? document.activeElement : null;
+
       const id = window.setTimeout(() => {
-        titleInputRef.current?.focus();
+        if (titleInputRef.current) {
+          titleInputRef.current.focus();
+        } else {
+          dialogRef.current?.focus();
+        }
       }, 0);
       return () => window.clearTimeout(id);
     }
+
+    if (!isOpen && wasOpenRef.current) {
+      wasOpenRef.current = false;
+      const previous = previousFocusRef.current;
+      previousFocusRef.current = null;
+      if (previous && previous.isConnected && typeof previous.focus === "function") {
+        previous.focus();
+      }
+    }
+
     return undefined;
   }, [isOpen]);
 
@@ -114,7 +203,11 @@ export function QuickCaptureModal() {
       aria-labelledby="quick-capture-heading"
       className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 p-4 pt-20"
     >
-      <div className="w-full max-w-lg rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 shadow-xl">
+      <div
+        ref={dialogRef}
+        tabIndex={-1}
+        className="w-full max-w-lg rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 shadow-xl outline-none"
+      >
         <div className="mb-4 flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Sparkles className="h-4 w-4 text-[var(--accent)]" />

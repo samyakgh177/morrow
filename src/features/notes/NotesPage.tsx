@@ -53,7 +53,12 @@ export function NotesPage() {
   const [newBody, setNewBody] = useState("");
   const [newPinned, setNewPinned] = useState(false);
 
-  // Edit note state
+  // Track which note's draft is currently loaded so refetches do not overwrite unsaved edits.
+  const [loadedNoteId, setLoadedNoteId] = useState<string | null>(null);
+  const [savedBaseline, setSavedBaseline] = useState<{ title: string; body: string }>({
+    title: "",
+    body: "",
+  });
   const [editTitle, setEditTitle] = useState("");
   const [editBody, setEditBody] = useState("");
 
@@ -72,11 +77,34 @@ export function NotesPage() {
     notes.find((n) => n.id === selectedId) ?? notes[0] ?? null;
 
   useEffect(() => {
-    if (selectedNote) {
+    if (!selectedNote) {
+      if (loadedNoteId !== null) {
+        setLoadedNoteId(null);
+        setSavedBaseline({ title: "", body: "" });
+        setEditTitle("");
+        setEditBody("");
+      }
+      return;
+    }
+
+    if (selectedNote.id !== loadedNoteId) {
+      setLoadedNoteId(selectedNote.id);
+      setSavedBaseline({ title: selectedNote.title, body: selectedNote.body });
+      setEditTitle(selectedNote.title);
+      setEditBody(selectedNote.body);
+      return;
+    }
+
+    const isDirty = editTitle !== savedBaseline.title || editBody !== savedBaseline.body;
+    const serverChanged =
+      selectedNote.title !== savedBaseline.title || selectedNote.body !== savedBaseline.body;
+
+    if (!isDirty && serverChanged) {
+      setSavedBaseline({ title: selectedNote.title, body: selectedNote.body });
       setEditTitle(selectedNote.title);
       setEditBody(selectedNote.body);
     }
-  }, [selectedNote]);
+  }, [selectedNote, loadedNoteId, savedBaseline, editTitle, editBody]);
 
   const {
     data: activityEvents,
@@ -125,11 +153,14 @@ export function NotesPage() {
     if (!selectedNote) return;
     setActionError(null);
     try {
-      await updateMutation.mutateAsync({
+      const saved = await updateMutation.mutateAsync({
         id: selectedNote.id,
         title: editTitle,
         body: editBody,
       });
+      setSavedBaseline({ title: saved.title, body: saved.body });
+      setEditTitle(saved.title);
+      setEditBody(saved.body);
     } catch (err) {
       setActionError(getErrorMessage(err, "Failed to update note."));
     }
