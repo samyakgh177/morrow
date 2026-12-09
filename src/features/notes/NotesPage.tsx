@@ -139,15 +139,35 @@ export function NotesPage() {
     e.preventDefault();
     if (!selectedNote) return;
     setActionError(null);
+
+    const submittedId = selectedNote.id;
+    const submittedSnapshot = {
+      title: editTitle,
+      body: editBody,
+    };
+
     try {
       const saved = await updateMutation.mutateAsync({
-        id: selectedNote.id,
-        title: editTitle,
-        body: editBody,
+        id: submittedId,
+        title: submittedSnapshot.title,
+        body: submittedSnapshot.body,
       });
       setDraftsById((prev) => {
-        if (!(saved.id in prev)) return prev;
-        const { [saved.id]: _cleared, ...rest } = prev;
+        const current = prev[submittedId];
+        if (!current) {
+          return prev;
+        }
+        const matchesSubmitted =
+          current.title === submittedSnapshot.title &&
+          current.body === submittedSnapshot.body;
+        const matchesSaved =
+          current.title === saved.title && current.body === saved.body;
+
+        if (!matchesSubmitted && !matchesSaved) {
+          return prev;
+        }
+
+        const { [submittedId]: _cleared, ...rest } = prev;
         return rest;
       });
     } catch (err) {

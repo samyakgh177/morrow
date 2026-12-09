@@ -519,4 +519,150 @@ describe("NotesPage", () => {
       "# Unsaved Alpha draft",
     );
   });
+
+  it("Save Tests A & B: preserves newer edits typed while save is in flight and persists them on next save", async () => {
+    const user = userEvent.setup();
+    let serverNote = makeNote({
+      id: "note-1",
+      title: "Draft Note",
+      body: "Original",
+    });
+
+    let resolveFirstSave!: (note: Note_Serialize) => void;
+    const firstSavePromise = new Promise<Note_Serialize>((resolve) => {
+      resolveFirstSave = resolve;
+    });
+
+    let resolveSecondSave!: (note: Note_Serialize) => void;
+    const secondSavePromise = new Promise<Note_Serialize>((resolve) => {
+      resolveSecondSave = resolve;
+    });
+
+    vi.mocked(commands.listNotes).mockImplementation(async () => [{ ...serverNote }]);
+    vi.mocked(commands.updateNote)
+      .mockImplementationOnce(() => firstSavePromise)
+      .mockImplementationOnce(() => secondSavePromise);
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <AppProviders queryClient={client} enableRolloverLifecycle={false}>
+        <NotesPage />
+      </AppProviders>,
+    );
+
+    const bodyBox = await screen.findByLabelText("Edit note Markdown source");
+    expect(bodyBox).toHaveValue("Original");
+
+    // 1. Enter First draft and click Save Note (keep promise pending)
+    await user.clear(bodyBox);
+    await user.type(bodyBox, "First draft");
+    await user.click(screen.getByRole("button", { name: "Save Note" }));
+
+    await waitFor(() => {
+      expect(commands.updateNote).toHaveBeenCalledWith(
+        expect.objectContaining({ id: "note-1", body: "First draft" }),
+      );
+    });
+
+    // 2. Editor stays enabled; user enters Second draft while save is in flight
+    expect(bodyBox).toBeEnabled();
+    await user.clear(bodyBox);
+    await user.type(bodyBox, "Second draft");
+    expect(bodyBox).toHaveValue("Second draft");
+
+    // 3. Resolve first save with First draft -> editor MUST still show Second draft
+    serverNote = { ...serverNote, body: "First draft", version: 2 };
+    resolveFirstSave(serverNote);
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Save Note" })).toBeEnabled();
+    });
+    expect(screen.getByLabelText("Edit note Markdown source")).toHaveValue("Second draft");
+
+    // 4. Trigger a query refetch -> Second draft remains visible (not overwritten by First draft)
+    await client.invalidateQueries({ queryKey: ["notes"] });
+    await waitFor(() => {
+      expect(vi.mocked(commands.listNotes).mock.calls.length).toBeGreaterThanOrEqual(2);
+    });
+    expect(screen.getByLabelText("Edit note Markdown source")).toHaveValue("Second draft");
+
+    // 5. Save again -> submits Second draft, resolves, and survives subsequent refetch cleanly
+    await user.click(screen.getByRole("button", { name: "Save Note" }));
+    await waitFor(() => {
+      expect(commands.updateNote).toHaveBeenLastCalledWith(
+        expect.objectContaining({ id: "note-1", body: "Second draft" }),
+      );
+    });
+
+    serverNote = { ...serverNote, body: "Second draft", version: 3 };
+    resolveSecondSave(serverNote);
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Save Note" })).toBeEnabled();
+    });
+    expect(screen.getByLabelText("Edit note Markdown source")).toHaveValue("Second draft");
+
+    await client.invalidateQueries({ queryKey: ["notes"] });
+    await waitFor(() => {
+      expect(screen.getByLabelText("Edit note Markdown source")).toHaveValue("Second draft");
+    });
+  });
+
+  it("Save Tests C & D: clears clean draft when no edits occur during save and isolates other notes", async () => {
+    const user = userEvent.setup();
+    let serverNotes: Note_Serialize[] = [
+      makeNote({ id: "note-a", title: "Note A", body: "Original A" }),
+      makeNote({ id: "note-b", title: "Note B", body: "Original B" }),
+    ];
+
+    let resolveSaveA!: (note: Note_Serialize) => void;
+    const saveAPromise = new Promise<Note_Serialize>((resolve) => {
+      resolveSaveA = resolve;
+    });
+
+    vi.mocked(commands.listNotes).mockImplementation(async () =>
+      serverNotes.map((n) => ({ ...n })),
+    );
+    vi.mocked(commands.updateNote).mockImplementationOnce(() => saveAPromise);
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <AppProviders queryClient={client} enableRolloverLifecycle={false}>
+        <NotesPage />
+      </AppProviders>,
+    );
+
+    // Create unsaved draft for B first
+    await user.click(await screen.findByRole("button", { name: /Note B/i }));
+    const bodyBoxB = await screen.findByLabelText("Edit note Markdown source");
+    await user.clear(bodyBoxB);
+    await user.type(bodyBoxB, "Unsaved draft B");
+
+    // Switch to A, edit A, click Save A without further edits while pending
+    await user.click(screen.getByRole("button", { name: /Note A/i }));
+    const bodyBoxA = await screen.findByLabelText("Edit note Markdown source");
+    await user.clear(bodyBoxA);
+    await user.type(bodyBoxA, "Saved body A");
+    await user.click(screen.getByRole("button", { name: "Save Note" }));
+
+    await waitFor(() => {
+      expect(commands.updateNote).toHaveBeenCalledWith(
+        expect.objectContaining({ id: "note-a", body: "Saved body A" }),
+      );
+    });
+
+    serverNotes = serverNotes.map((n) =>
+      n.id === "note-a" ? { ...n, body: "Saved body A", version: 2 } : n,
+    );
+    resolveSaveA(serverNotes[0]);
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Save Note" })).toBeEnabled();
+    });
+    expect(screen.getByLabelText("Edit note Markdown source")).toHaveValue("Saved body A");
+
+    // Verify B's unsaved draft remained completely untouched
+    await user.click(screen.getByRole("button", { name: /Note B/i }));
+    expect(await screen.findByLabelText("Edit note Markdown source")).toHaveValue("Unsaved draft B");
+  });
 });
