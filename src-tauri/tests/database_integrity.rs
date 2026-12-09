@@ -747,3 +747,83 @@ fn concurrent_serialized_writes_and_consistent_read_snapshots_never_mix_state() 
     let final_settings = service.get_settings().unwrap();
     assert_eq!(final_settings.version, 1 + (writer_count as i32) * 10);
 }
+
+#[test]
+fn task_events_immutability_triggers_reject_update_and_delete() {
+    let dir = TempDirGuard::new("m2_immutable_task_events");
+    let db = Database::open(dir.db_path()).expect("open db");
+
+    let task_id = Uuid::now_v7().to_string();
+    let event_id = Uuid::now_v7().to_string();
+    let now = "2026-05-10T09:00:00.000Z";
+
+    db.transaction(|tx| {
+        tx.execute(
+            "INSERT INTO task_executions (
+                id, source, title, status, priority, rollover_policy, sort_order,
+                created_at, updated_at, version
+            ) VALUES (?1, 'manual', 'Immutable audit target', 'todo', 'medium', 'carry_forward', 0, ?2, ?2, 1)",
+            params![task_id, now],
+        )
+        .map_err(|e| AppError::DbError(Some(Box::new(e))))?;
+
+        tx.execute(
+            "INSERT INTO task_events (
+                id, task_execution_id, event_type, old_value, new_value, occurred_at, device_id
+            ) VALUES (?1, ?2, 'created', NULL, '{\"title\":\"Immutable audit target\"}', ?3, 'device-1')",
+            params![event_id, task_id, now],
+        )
+        .map_err(|e| AppError::DbError(Some(Box::new(e))))?;
+
+        Ok(())
+    })
+    .expect("insert task and task event");
+
+    let update_err = db
+        .transaction(|tx| {
+            tx.execute(
+                "UPDATE task_events SET new_value = 'tampered' WHERE id = ?1",
+                params![event_id],
+            )
+            .map(|_| ())
+            .map_err(|e| AppError::Validation(e.to_string()))
+        })
+        .unwrap_err();
+    assert!(
+        update_err.to_string().contains("immutable"),
+        "expected immutable error, got: {update_err}"
+    );
+
+    let delete_err = db
+        .transaction(|tx| {
+            tx.execute("DELETE FROM task_events WHERE id = ?1", params![event_id])
+                .map(|_| ())
+                .map_err(|e| AppError::Validation(e.to_string()))
+        })
+        .unwrap_err();
+    assert!(
+        delete_err.to_string().contains("immutable"),
+        "expected immutable error, got: {delete_err}"
+    );
+
+    let persisted: (String, Option<String>, Option<String>, String, String) = db
+        .read(|tx| {
+            tx.query_row(
+                "SELECT event_type, old_value, new_value, occurred_at, device_id
+                 FROM task_events WHERE id = ?1",
+                params![event_id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+            )
+            .map_err(|e| AppError::DbError(Some(Box::new(e))))
+        })
+        .expect("read original task_event");
+
+    assert_eq!(persisted.0, "created");
+    assert_eq!(persisted.1, None);
+    assert_eq!(
+        persisted.2.as_deref(),
+        Some("{\"title\":\"Immutable audit target\"}")
+    );
+    assert_eq!(persisted.3, now);
+    assert_eq!(persisted.4, "device-1");
+}

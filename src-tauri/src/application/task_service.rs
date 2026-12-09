@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use serde::Serialize;
@@ -93,26 +93,71 @@ impl TaskService {
 
     pub fn update_task(&self, input: UpdateTaskInput) -> AppResult<TaskExecution> {
         let now_iso = self.clock.now_utc_iso();
-        let event_id = self.ids.next_id().to_string();
+        let update_event_id = self.ids.next_id().to_string();
+        let reschedule_event_id = self.ids.next_id().to_string();
 
         self.db.transaction(|tx| {
             let settings = settings_repo::get(tx)?;
             let existing = task_repo::get(tx, &input.id, true)?;
             let updated = existing.clone().apply_update(input, now_iso.clone())?;
+
+            let ordinary_changed = existing.title != updated.title
+                || existing.description != updated.description
+                || existing.priority != updated.priority
+                || existing.estimated_minutes != updated.estimated_minutes
+                || existing.notes != updated.notes
+                || existing.rollover_policy != updated.rollover_policy;
+
+            let scheduling_changed = existing.scheduled_date != updated.scheduled_date
+                || existing.planned_start != updated.planned_start
+                || existing.planned_end != updated.planned_end;
+
+            if !ordinary_changed && !scheduling_changed {
+                return Ok(existing);
+            }
+
             let saved = task_repo::update_manual(tx, &updated)?;
 
-            task_event_repo::insert(
-                tx,
-                &TaskEvent {
-                    id: event_id,
-                    task_execution_id: saved.id.clone(),
-                    event_type: TaskEventType::Updated,
-                    old_value: serde_json::to_string(&existing).ok(),
-                    new_value: serde_json::to_string(&saved).ok(),
-                    occurred_at: now_iso,
-                    device_id: settings.device_id,
-                },
-            )?;
+            if ordinary_changed {
+                task_event_repo::insert(
+                    tx,
+                    &TaskEvent {
+                        id: update_event_id,
+                        task_execution_id: saved.id.clone(),
+                        event_type: TaskEventType::Updated,
+                        old_value: serde_json::to_string(&existing).ok(),
+                        new_value: serde_json::to_string(&saved).ok(),
+                        occurred_at: now_iso.clone(),
+                        device_id: settings.device_id.clone(),
+                    },
+                )?;
+            }
+
+            if scheduling_changed {
+                let old_sched = ScheduleSnapshot {
+                    scheduled_date: &existing.scheduled_date,
+                    planned_start: &existing.planned_start,
+                    planned_end: &existing.planned_end,
+                };
+                let new_sched = ScheduleSnapshot {
+                    scheduled_date: &saved.scheduled_date,
+                    planned_start: &saved.planned_start,
+                    planned_end: &saved.planned_end,
+                };
+                task_event_repo::insert(
+                    tx,
+                    &TaskEvent {
+                        id: reschedule_event_id,
+                        task_execution_id: saved.id.clone(),
+                        event_type: TaskEventType::Rescheduled,
+                        old_value: serde_json::to_string(&old_sched).ok(),
+                        new_value: serde_json::to_string(&new_sched).ok(),
+                        occurred_at: now_iso,
+                        device_id: settings.device_id,
+                    },
+                )?;
+            }
+
             Ok(saved)
         })
     }
@@ -153,6 +198,15 @@ impl TaskService {
             let settings = settings_repo::get(tx)?;
             let existing = task_repo::get(tx, &input.id, true)?;
             let updated = existing.clone().apply_reschedule(input, now_iso.clone())?;
+
+            let scheduling_changed = existing.scheduled_date != updated.scheduled_date
+                || existing.planned_start != updated.planned_start
+                || existing.planned_end != updated.planned_end;
+
+            if !scheduling_changed {
+                return Ok(existing);
+            }
+
             let saved = task_repo::update_manual(tx, &updated)?;
 
             let old_sched = ScheduleSnapshot {
@@ -294,20 +348,51 @@ impl TaskService {
 
         self.db.transaction(|tx| {
             let settings = settings_repo::get(tx)?;
+            let first = task_repo::get(tx, &task_ids[0], true)?;
+            first.ensure_mutable_manual()?;
+
+            let group_date = first.scheduled_date.as_deref();
+            let group_tasks = task_repo::list_active_manual_for_schedule_group(tx, group_date)?;
+            let group_by_id: HashMap<String, TaskExecution> = group_tasks
+                .into_iter()
+                .map(|task| (task.id.clone(), task))
+                .collect();
+
+            for id in &task_ids {
+                if !group_by_id.contains_key(id) {
+                    let other = task_repo::get(tx, id, true)?;
+                    other.ensure_mutable_manual()?;
+                    return Err(AppError::Validation(
+                        "All reordered tasks must belong to the same schedule group.".into(),
+                    ));
+                }
+            }
+
+            if task_ids.len() != group_by_id.len() {
+                return Err(AppError::Validation(
+                    "Reorder request must include every active manual task in the schedule group."
+                        .into(),
+                ));
+            }
+
             for (idx, id) in task_ids.iter().enumerate() {
-                let existing = task_repo::get(tx, id, true)?;
-                existing.ensure_mutable_manual()?;
-                let new_order = i32::try_from(idx).map_err(|_| {
-                    AppError::Validation("Too many tasks to reorder.".into())
-                })?;
+                let existing = &group_by_id[id];
+                let new_order = i32::try_from(idx)
+                    .map_err(|_| AppError::Validation("Too many tasks to reorder.".into()))?;
 
                 if existing.sort_order != new_order {
-                    task_repo::update_sort_order_manual(tx, id, new_order, &now_iso)?;
+                    task_repo::update_sort_order_manual(
+                        tx,
+                        id,
+                        new_order,
+                        existing.version,
+                        &now_iso,
+                    )?;
                     task_event_repo::insert(
                         tx,
                         &TaskEvent {
                             id: event_ids[idx].clone(),
-                            task_execution_id: existing.id,
+                            task_execution_id: existing.id.clone(),
                             event_type: TaskEventType::Updated,
                             old_value: Some(format!("sort_order:{}", existing.sort_order)),
                             new_value: Some(format!("sort_order:{new_order}")),

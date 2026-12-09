@@ -190,16 +190,16 @@ fn create_get_list_update_duplicate_and_reorder_manual_tasks() {
         .expect("list todo");
     assert_eq!(todo_tasks.len(), 2);
 
-    // Reorder all 3 tasks (every task's sort_order changes) and verify versions incremented.
+    // Reorder the complete 2026-05-10 schedule group cleanly and verify versions incremented.
     service
-        .reorder_tasks(vec![duplicate.id.clone(), third.id.clone(), updated.id.clone()])
-        .expect("reorder tasks");
+        .reorder_tasks(vec![duplicate.id.clone(), updated.id.clone()])
+        .expect("reorder 2026-05-10 tasks");
     assert_eq!(service.get_task(&duplicate.id).unwrap().sort_order, 0);
     assert_eq!(service.get_task(&duplicate.id).unwrap().version, 2);
-    assert_eq!(service.get_task(&third.id).unwrap().sort_order, 1);
-    assert_eq!(service.get_task(&third.id).unwrap().version, 2);
-    assert_eq!(service.get_task(&updated.id).unwrap().sort_order, 2);
+    assert_eq!(service.get_task(&updated.id).unwrap().sort_order, 1);
     assert_eq!(service.get_task(&updated.id).unwrap().version, 4);
+    assert_eq!(service.get_task(&third.id).unwrap().sort_order, 0);
+    assert_eq!(service.get_task(&third.id).unwrap().version, 1);
 
     // Duplicate IDs in reorder must be rejected cleanly without partial changes.
     let dup_err = service
@@ -415,7 +415,7 @@ fn rescheduling_initializes_and_preserves_original_date() {
     assert_eq!(second.planned_start.as_deref(), Some("10:00"));
     assert_eq!(second.version, 3);
 
-    // Unscheduling via update_task also preserves original_date and emits Updated.
+    // Unscheduling via update_task also preserves original_date and emits Rescheduled.
     clock.advance(Duration::minutes(1));
     let unscheduled = service
         .update_task(UpdateTaskInput {
@@ -431,7 +431,7 @@ fn rescheduling_initializes_and_preserves_original_date() {
     assert_eq!(events.len(), 4);
     assert_eq!(events[1].event_type, TaskEventType::Rescheduled);
     assert_eq!(events[2].event_type, TaskEventType::Rescheduled);
-    assert_eq!(events[3].event_type, TaskEventType::Updated);
+    assert_eq!(events[3].event_type, TaskEventType::Rescheduled);
 }
 
 #[test]
@@ -715,7 +715,7 @@ fn manual_task_operations_are_isolated_from_plan_and_recurring_executions() {
             ErrorCode::Validation
         );
         assert_eq!(
-            task_repo::update_sort_order_manual(tx, &plan_exec_id, 99, &now)
+            task_repo::update_sort_order_manual(tx, &plan_exec_id, 99, 1, &now)
                 .unwrap_err()
                 .code(),
             ErrorCode::Validation
@@ -793,4 +793,384 @@ fn concurrent_serialized_task_writes_preserve_versions_and_audit_events() {
 
     let shared_events = service.list_task_events(&shared.id).expect("shared events");
     assert_eq!(shared_events.len(), threads + 1);
+}
+
+#[test]
+fn update_task_audit_events_cover_ordinary_scheduling_combined_noop_and_rollback() {
+    let (_dir, db, clock, service) = setup_service("g2a_fix1_audit");
+
+    let task = service
+        .create_task(CreateTaskInput {
+            title: "Audit precision".into(),
+            scheduled_date: Some("2026-05-10".into()),
+            planned_start: Some("09:00".into()),
+            planned_end: Some("10:00".into()),
+            notes: Some("v1".into()),
+            ..Default::default()
+        })
+        .expect("create");
+    assert_eq!(task.version, 1);
+
+    // 1. Ordinary field change only -> emits Updated only.
+    clock.advance(Duration::minutes(1));
+    let v2 = service
+        .update_task(UpdateTaskInput {
+            id: task.id.clone(),
+            notes: Some(Some("v2".into())),
+            ..Default::default()
+        })
+        .expect("ordinary update");
+    assert_eq!(v2.version, 2);
+    let events = service.list_task_events(&task.id).unwrap();
+    assert_eq!(events.len(), 2);
+    assert_eq!(events[1].event_type, TaskEventType::Updated);
+
+    // 2. Date changed via update_task -> emits Rescheduled only with old/new schedule snapshots.
+    clock.advance(Duration::minutes(1));
+    let v3 = service
+        .update_task(UpdateTaskInput {
+            id: task.id.clone(),
+            scheduled_date: Some(Some("2026-05-12".into())),
+            ..Default::default()
+        })
+        .expect("date changed");
+    assert_eq!(v3.version, 3);
+    let events = service.list_task_events(&task.id).unwrap();
+    assert_eq!(events.len(), 3);
+    assert_eq!(events[2].event_type, TaskEventType::Rescheduled);
+    let old_snap: serde_json::Value =
+        serde_json::from_str(events[2].old_value.as_deref().unwrap()).unwrap();
+    let new_snap: serde_json::Value =
+        serde_json::from_str(events[2].new_value.as_deref().unwrap()).unwrap();
+    assert_eq!(old_snap["scheduledDate"], "2026-05-10");
+    assert_eq!(new_snap["scheduledDate"], "2026-05-12");
+
+    // 3. Planned time changed (including clearing planned_end to null) -> emits Rescheduled only.
+    clock.advance(Duration::minutes(1));
+    let v4 = service
+        .update_task(UpdateTaskInput {
+            id: task.id.clone(),
+            planned_start: Some(Some("11:00".into())),
+            planned_end: Some(None),
+            ..Default::default()
+        })
+        .expect("time changed");
+    assert_eq!(v4.version, 4);
+    let events = service.list_task_events(&task.id).unwrap();
+    assert_eq!(events.len(), 4);
+    assert_eq!(events[3].event_type, TaskEventType::Rescheduled);
+    let old_snap: serde_json::Value =
+        serde_json::from_str(events[3].old_value.as_deref().unwrap()).unwrap();
+    let new_snap: serde_json::Value =
+        serde_json::from_str(events[3].new_value.as_deref().unwrap()).unwrap();
+    assert_eq!(old_snap["plannedStart"], "09:00");
+    assert_eq!(old_snap["plannedEnd"], "10:00");
+    assert_eq!(new_snap["plannedStart"], "11:00");
+    assert!(new_snap.get("plannedEnd").unwrap().is_null());
+
+    // 4. Date cleared via update_task -> emits Rescheduled only with explicit null in snapshot.
+    clock.advance(Duration::minutes(1));
+    let v5 = service
+        .update_task(UpdateTaskInput {
+            id: task.id.clone(),
+            scheduled_date: Some(None),
+            ..Default::default()
+        })
+        .expect("date cleared");
+    assert_eq!(v5.version, 5);
+    assert_eq!(v5.original_date.as_deref(), Some("2026-05-10"));
+    let events = service.list_task_events(&task.id).unwrap();
+    assert_eq!(events.len(), 5);
+    assert_eq!(events[4].event_type, TaskEventType::Rescheduled);
+    let old_snap: serde_json::Value =
+        serde_json::from_str(events[4].old_value.as_deref().unwrap()).unwrap();
+    let new_snap: serde_json::Value =
+        serde_json::from_str(events[4].new_value.as_deref().unwrap()).unwrap();
+    assert_eq!(old_snap["scheduledDate"], "2026-05-12");
+    assert!(new_snap.get("scheduledDate").unwrap().is_null());
+
+    // 5. Scheduling and ordinary fields changed together -> emits BOTH Updated and Rescheduled.
+    clock.advance(Duration::minutes(1));
+    let v6 = service
+        .update_task(UpdateTaskInput {
+            id: task.id.clone(),
+            title: Some("Audit precision updated".into()),
+            scheduled_date: Some(Some("2026-05-14".into())),
+            planned_start: Some(Some("13:00".into())),
+            ..Default::default()
+        })
+        .expect("combined update");
+    assert_eq!(v6.version, 6);
+    let events = service.list_task_events(&task.id).unwrap();
+    assert_eq!(events.len(), 7);
+    let new_types: Vec<TaskEventType> = events[5..].iter().map(|e| e.event_type).collect();
+    assert!(new_types.contains(&TaskEventType::Updated));
+    assert!(new_types.contains(&TaskEventType::Rescheduled));
+
+    // 6. No-op updates (empty patch OR identical normalized values) emit NO events and keep version 6.
+    clock.advance(Duration::minutes(1));
+    let noop1 = service
+        .update_task(UpdateTaskInput {
+            id: task.id.clone(),
+            ..Default::default()
+        })
+        .expect("empty noop");
+    assert_eq!(noop1.version, 6);
+
+    let noop2 = service
+        .update_task(UpdateTaskInput {
+            id: task.id.clone(),
+            title: Some("  Audit precision updated  ".into()),
+            scheduled_date: Some(Some("2026-05-14".into())),
+            planned_start: Some(Some("13:00".into())),
+            notes: Some(Some("v2".into())),
+            ..Default::default()
+        })
+        .expect("identical values noop");
+    assert_eq!(noop2.version, 6);
+    assert_eq!(service.list_task_events(&task.id).unwrap().len(), 7);
+
+    // 7. Audit rollback: if an event insert fails after task update and an earlier event insert,
+    // both the task row update and all events in that transaction roll back atomically.
+    let mut candidate = v6.clone();
+    candidate.title = "Should roll back with event".into();
+    candidate.scheduled_date = Some("2026-05-20".into());
+    candidate.updated_at = clock.now_utc_iso();
+
+    let rollback_err = db
+        .transaction(|tx| {
+            let saved = task_repo::update_manual(tx, &candidate)?;
+            task_event_repo::insert(
+                tx,
+                &TaskEvent {
+                    id: Uuid::now_v7().to_string(),
+                    task_execution_id: saved.id.clone(),
+                    event_type: TaskEventType::Updated,
+                    old_value: None,
+                    new_value: None,
+                    occurred_at: clock.now_utc_iso(),
+                    device_id: "test-dev".into(),
+                },
+            )?;
+            // Second event insert fails FK constraint -> rolls back task update AND first event.
+            task_event_repo::insert(
+                tx,
+                &TaskEvent {
+                    id: Uuid::now_v7().to_string(),
+                    task_execution_id: "nonexistent-task".into(),
+                    event_type: TaskEventType::Rescheduled,
+                    old_value: None,
+                    new_value: None,
+                    occurred_at: clock.now_utc_iso(),
+                    device_id: "test-dev".into(),
+                },
+            )?;
+            Ok(())
+        })
+        .unwrap_err();
+    assert_eq!(rollback_err.code(), ErrorCode::DbError);
+
+    let after_rollback = service.get_task(&task.id).unwrap();
+    assert_eq!(after_rollback.title, "Audit precision updated");
+    assert_eq!(after_rollback.scheduled_date.as_deref(), Some("2026-05-14"));
+    assert_eq!(after_rollback.version, 6);
+    assert_eq!(service.list_task_events(&task.id).unwrap().len(), 7);
+}
+
+#[test]
+fn reorder_tasks_enforces_complete_deterministic_schedule_group_and_rollback() {
+    let (_dir, db, clock, service) = setup_service("g2a_fix3_reorder");
+    let now = clock.now_utc_iso();
+
+    // Empty database + empty list returns Validation cleanly.
+    let empty_err = service.reorder_tasks(vec![]).unwrap_err();
+    assert_eq!(empty_err.code(), ErrorCode::Validation);
+
+    // Seed tasks with duplicate/gapped initial sort orders on 2026-05-10.
+    let a = service
+        .create_task(CreateTaskInput {
+            title: "Task A".into(),
+            scheduled_date: Some("2026-05-10".into()),
+            sort_order: Some(5),
+            ..Default::default()
+        })
+        .expect("create A");
+    let b = service
+        .create_task(CreateTaskInput {
+            title: "Task B".into(),
+            scheduled_date: Some("2026-05-10".into()),
+            sort_order: Some(5),
+            ..Default::default()
+        })
+        .expect("create B");
+    let c = service
+        .create_task(CreateTaskInput {
+            title: "Task C".into(),
+            scheduled_date: Some("2026-05-10".into()),
+            sort_order: Some(9),
+            ..Default::default()
+        })
+        .expect("create C");
+
+    // Soft-deleted task on the same date does NOT belong to the active group.
+    let deleted_same_day = service
+        .create_task(CreateTaskInput {
+            title: "Deleted A".into(),
+            scheduled_date: Some("2026-05-10".into()),
+            ..Default::default()
+        })
+        .expect("create deleted");
+    service.delete_task(&deleted_same_day.id).expect("delete");
+
+    // Other-day task and unscheduled tasks form distinct schedule groups.
+    let other_day = service
+        .create_task(CreateTaskInput {
+            title: "Other Day".into(),
+            scheduled_date: Some("2026-05-11".into()),
+            ..Default::default()
+        })
+        .expect("create other day");
+    let unsched_1 = service
+        .create_task(CreateTaskInput {
+            title: "Unscheduled 1".into(),
+            ..Default::default()
+        })
+        .expect("create unsched 1");
+    let unsched_2 = service
+        .create_task(CreateTaskInput {
+            title: "Unscheduled 2".into(),
+            ..Default::default()
+        })
+        .expect("create unsched 2");
+
+    // Non-manual recurring task on 2026-05-10 does not block manual group or participate.
+    let rec_exec_id = Uuid::now_v7().to_string();
+    db.transaction(|tx| {
+        let rec_task_id = Uuid::now_v7().to_string();
+        tx.execute(
+            "INSERT INTO recurring_tasks (id, title, created_at, updated_at)
+             VALUES (?1, 'Daily Standup', ?2, ?2)",
+            params![rec_task_id, now],
+        )
+        .map_err(map_sqlite_error)?;
+        tx.execute(
+            "INSERT INTO task_executions (
+                id, source, title, status, priority, scheduled_date, original_date,
+                rollover_policy, sort_order, recurring_task_id, created_at, updated_at, version
+             ) VALUES (
+                ?1, 'recurring', 'Daily Standup', 'todo', 'medium', '2026-05-10', '2026-05-10',
+                'never', 99, ?2, ?3, ?3, 1
+             )",
+            params![rec_exec_id, rec_task_id, now],
+        )
+        .map_err(map_sqlite_error)?;
+        Ok(())
+    })
+    .expect("seed recurring");
+
+    // 1. Populated DB + empty list returns Validation.
+    assert_eq!(
+        service.reorder_tasks(vec![]).unwrap_err().code(),
+        ErrorCode::Validation
+    );
+
+    // 2. Partial reorder (omits C) is rejected with Validation and changes nothing.
+    assert_eq!(
+        service
+            .reorder_tasks(vec![b.id.clone(), a.id.clone()])
+            .unwrap_err()
+            .code(),
+        ErrorCode::Validation
+    );
+    assert_eq!(service.get_task(&a.id).unwrap().sort_order, 5);
+    assert_eq!(service.get_task(&b.id).unwrap().sort_order, 5);
+
+    // 3. Duplicate IDs rejected.
+    assert_eq!(
+        service
+            .reorder_tasks(vec![a.id.clone(), b.id.clone(), a.id.clone()])
+            .unwrap_err()
+            .code(),
+        ErrorCode::Validation
+    );
+
+    // 4. Foreign-group task IDs (other date, unscheduled, or non-manual on same date) rejected.
+    assert_eq!(
+        service
+            .reorder_tasks(vec![a.id.clone(), b.id.clone(), c.id.clone(), other_day.id.clone()])
+            .unwrap_err()
+            .code(),
+        ErrorCode::Validation
+    );
+    assert_eq!(
+        service
+            .reorder_tasks(vec![a.id.clone(), other_day.id.clone()])
+            .unwrap_err()
+            .code(),
+        ErrorCode::Validation
+    );
+    assert_eq!(
+        service
+            .reorder_tasks(vec![a.id.clone(), b.id.clone(), c.id.clone(), unsched_1.id.clone()])
+            .unwrap_err()
+            .code(),
+        ErrorCode::Validation
+    );
+    assert_eq!(
+        service
+            .reorder_tasks(vec![a.id.clone(), b.id.clone(), c.id.clone(), rec_exec_id])
+            .unwrap_err()
+            .code(),
+        ErrorCode::Validation
+    );
+    // Deleted task in same date is rejected too.
+    assert_eq!(
+        service
+            .reorder_tasks(vec![
+                a.id.clone(),
+                b.id.clone(),
+                c.id.clone(),
+                deleted_same_day.id.clone()
+            ])
+            .unwrap_err()
+            .code(),
+        ErrorCode::NotFound
+    );
+
+    // 5. Complete valid reorder assigns consecutive 0..n positions with zero duplicates.
+    service
+        .reorder_tasks(vec![c.id.clone(), a.id.clone(), b.id.clone()])
+        .expect("complete 2026-05-10 reorder");
+
+    let group_after = service
+        .list_tasks(TaskFilter {
+            source: Some(TaskSource::Manual),
+            scheduled_date: Some("2026-05-10".into()),
+            ..Default::default()
+        })
+        .unwrap();
+    let ordered_ids: Vec<String> = group_after.iter().map(|t| t.id.clone()).collect();
+    let ordered_positions: Vec<i32> = group_after.iter().map(|t| t.sort_order).collect();
+    assert_eq!(ordered_ids, vec![c.id.clone(), a.id.clone(), b.id.clone()]);
+    assert_eq!(ordered_positions, vec![0, 1, 2]);
+
+    // Unscheduled (None) group reorders independently when complete.
+    service
+        .reorder_tasks(vec![unsched_2.id.clone(), unsched_1.id.clone()])
+        .expect("complete unscheduled reorder");
+    assert_eq!(service.get_task(&unsched_2.id).unwrap().sort_order, 0);
+    assert_eq!(service.get_task(&unsched_1.id).unwrap().sort_order, 1);
+
+    // 6. Rollback if one update fails mid-transaction: C succeeds then A fails on stale version.
+    let err = db
+        .transaction(|tx| {
+            task_repo::update_sort_order_manual(tx, &c.id, 2, 2, &now)?;
+            task_repo::update_sort_order_manual(tx, &a.id, 0, 999, &now)?;
+            Ok(())
+        })
+        .unwrap_err();
+    assert_eq!(err.code(), ErrorCode::Validation);
+    assert_eq!(service.get_task(&c.id).unwrap().sort_order, 0);
+    assert_eq!(service.get_task(&a.id).unwrap().sort_order, 1);
+    assert_eq!(service.get_task(&b.id).unwrap().sort_order, 2);
 }

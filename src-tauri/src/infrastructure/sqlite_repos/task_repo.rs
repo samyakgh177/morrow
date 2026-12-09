@@ -240,28 +240,65 @@ pub fn restore_manual(
     get(tx, id, false)
 }
 
-/// Updates `sort_order` for an active manual task and increments `version`.
+/// Updates `sort_order` for an active manual task with optimistic `version = version + 1`.
 pub fn update_sort_order_manual(
     tx: &Transaction<'_>,
     id: &str,
     sort_order: i32,
+    expected_version: i32,
     updated_at: &str,
 ) -> AppResult<()> {
     let affected = tx
         .execute(
             "UPDATE task_executions
              SET sort_order = ?1, updated_at = ?2, version = version + 1
-             WHERE id = ?3 AND source = 'manual' AND deleted_at IS NULL",
-            params![sort_order, updated_at, id],
+             WHERE id = ?3 AND source = 'manual' AND deleted_at IS NULL AND version = ?4",
+            params![sort_order, updated_at, id, expected_version],
         )
         .map_err(map_sqlite_error)?;
 
     if affected == 0 {
         return Err(AppError::Validation(
-            "Task could not be reordered (missing, non-manual, or deleted).".into(),
+            "Task could not be reordered (missing, non-manual, deleted, or modified concurrently)."
+                .into(),
         ));
     }
     Ok(())
+}
+
+/// Lists all active manual tasks in a schedule group (`scheduled_date` or unscheduled `NULL`).
+pub fn list_active_manual_for_schedule_group(
+    conn: &Connection,
+    scheduled_date: Option<&str>,
+) -> AppResult<Vec<TaskExecution>> {
+    let sql = match scheduled_date {
+        Some(_) => format!(
+            "SELECT {TASK_SELECT_COLUMNS}
+             FROM task_executions
+             WHERE source = 'manual' AND deleted_at IS NULL AND scheduled_date = ?1
+             ORDER BY sort_order ASC, created_at ASC"
+        ),
+        None => format!(
+            "SELECT {TASK_SELECT_COLUMNS}
+             FROM task_executions
+             WHERE source = 'manual' AND deleted_at IS NULL AND scheduled_date IS NULL
+             ORDER BY sort_order ASC, created_at ASC"
+        ),
+    };
+
+    let mut stmt = conn.prepare(&sql).map_err(map_sqlite_error)?;
+    let mapped = match scheduled_date {
+        Some(date) => stmt.query_map(params![date], RawTaskRow::from_row),
+        None => stmt.query_map([], RawTaskRow::from_row),
+    }
+    .map_err(map_sqlite_error)?;
+
+    let mut out = Vec::new();
+    for item in mapped {
+        let raw = item.map_err(map_sqlite_error)?;
+        out.push(raw.into_domain()?);
+    }
+    Ok(out)
 }
 
 /// Computes the next sort order for manual tasks on `scheduled_date` (or unscheduled tasks).
