@@ -20,14 +20,11 @@ pub async fn get_settings(state: State<'_, AppState>) -> Result<AppSettings, Err
 #[tauri::command]
 pub async fn get_logical_today(state: State<'_, AppState>) -> Result<String, ErrorPayload> {
     let service = Arc::clone(&state.settings_service);
-    tauri::async_runtime::spawn_blocking(move || {
-        service
-            .logical_today()
-            .map(|date| date.format("%Y-%m-%d").to_string())
-    })
-    .await
-    .map_err(|_| AppError::DbError(None).to_payload())?
-    .map_err(|e| e.to_payload())
+    let date = tauri::async_runtime::spawn_blocking(move || service.logical_today())
+        .await
+        .map_err(|_| AppError::DbError(None).to_payload())?
+        .map_err(|e| e.to_payload())?;
+    Ok(date.format("%Y-%m-%d").to_string())
 }
 
 #[tauri::command]

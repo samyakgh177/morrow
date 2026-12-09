@@ -86,11 +86,10 @@ export function SettingsPage() {
 
   const mutation = useMutation({
     mutationFn: (values: SettingsFormValues) => commands.updateSettings(values),
-    onSuccess: (updated) => {
+    onSuccess: async (updated) => {
       queryClient.setQueryData(queryKeys.settings, updated);
-      void queryClient.invalidateQueries({ queryKey: [...queryKeys.logicalToday] });
-      void queryClient.invalidateQueries({ queryKey: [...queryKeys.tasksRoot] });
       reset(toFormValues(updated));
+      await queryClient.invalidateQueries({ queryKey: [...queryKeys.logicalToday] });
     },
   });
 
@@ -130,9 +129,9 @@ export function SettingsPage() {
         onSubmit={handleSubmit((values) => mutation.mutate(values))}
         className="space-y-6 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 shadow-xs"
       >
-        <div className="space-y-4">
+        <div className="space-y-3">
           <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
-            Display & Logical Day
+            General & Logical Day
           </h2>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <label className="flex flex-col gap-1.5 text-sm">
@@ -238,61 +237,61 @@ export function SettingsPage() {
                 {...register("defaultRolloverPolicy")}
                 className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-sm"
               >
-                <option value="carry_forward">Carry Forward</option>
-                <option value="ask">Ask</option>
-                <option value="never">Never</option>
+                <option value="carry_forward">Carry forward</option>
+                <option value="ask">Ask before carrying forward</option>
+                <option value="never">Never roll over</option>
               </select>
             </label>
           </div>
 
           <div className="space-y-3">
-            <label className="flex items-start gap-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3.5 py-2.5 text-sm">
+            <label className="flex items-start gap-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 text-sm">
               <input
                 type="checkbox"
                 {...register("autoRolloverEnabled")}
-                className="mt-1 h-4 w-4 accent-[var(--accent)]"
+                className="mt-1 h-4 w-4 rounded border-[var(--border-subtle)] accent-[var(--accent)]"
               />
               <span>
                 <span className="block font-medium">Automatic rollover enabled</span>
                 <span className="block text-xs text-[var(--text-secondary)]">
-                  When enabled, overdue manual tasks with policy “Carry Forward” move automatically
-                  to the new logical day. Disabling this stops silent auto-moves while still
-                  surfacing “Ask” prompts for your decision.
+                  Automatically moves overdue manual tasks with policy &ldquo;carry_forward&rdquo;
+                  to logical Today. When disabled, tasks are not moved silently, while tasks set to
+                  &ldquo;ask&rdquo; still surface for your decision.
                 </span>
               </span>
             </label>
 
-            <label className="flex items-start gap-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3.5 py-2.5 text-sm">
+            <label className="flex items-start gap-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 text-sm">
               <input
                 type="checkbox"
                 {...register("askBeforeCarryForward")}
-                className="mt-1 h-4 w-4 accent-[var(--accent)]"
+                className="mt-1 h-4 w-4 rounded border-[var(--border-subtle)] accent-[var(--accent)]"
               />
               <span>
                 <span className="block font-medium">Ask before carrying forward</span>
                 <span className="block text-xs text-[var(--text-secondary)]">
-                  Tasks with policy “Ask” always prompt on Today. Turn this on if you also want
-                  overdue “Carry Forward” tasks to ask for confirmation instead of moving
-                  automatically.
+                  Prompts for confirmation on &ldquo;carry_forward&rdquo; tasks too instead of
+                  moving them automatically. Tasks whose own policy is &ldquo;ask&rdquo; always
+                  prompt regardless of this toggle.
                 </span>
               </span>
             </label>
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <label className="flex items-center gap-2.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3.5 py-2.5 text-sm">
+              <label className="flex items-center gap-2.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 text-sm">
                 <input
                   type="checkbox"
                   {...register("showCompletedTasks")}
-                  className="h-4 w-4 accent-[var(--accent)]"
+                  className="h-4 w-4 rounded border-[var(--border-subtle)] accent-[var(--accent)]"
                 />
                 <span className="font-medium">Show completed tasks</span>
               </label>
 
-              <label className="flex items-center gap-2.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3.5 py-2.5 text-sm">
+              <label className="flex items-center gap-2.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 text-sm">
                 <input
                   type="checkbox"
                   {...register("showCancelledTasks")}
-                  className="h-4 w-4 accent-[var(--accent)]"
+                  className="h-4 w-4 rounded border-[var(--border-subtle)] accent-[var(--accent)]"
                 />
                 <span className="font-medium">Show cancelled tasks</span>
               </label>

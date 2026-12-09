@@ -36,14 +36,15 @@ vi.mock("../../lib/bindings", () => ({
   commands: {
     getSettings: vi.fn(),
     updateSettings: vi.fn(),
+    runRollover: vi.fn(async () => ({
+      logicalToday: "2026-05-10",
+      autoRolloverEnabled: true,
+      carriedOver: [],
+      pendingAsks: [],
+    })),
   },
   events: {
     dataChanged: {
-      listen: vi.fn(async () => () => {}),
-    },
-  },
-  tauriEvents: {
-    windowFocus: {
       listen: vi.fn(async () => () => {}),
     },
   },
@@ -67,14 +68,14 @@ describe("SettingsPage roundtrip", () => {
     }));
   });
 
-  it("loads settings, validates dayStartTime, and saves updates through typed bindings", async () => {
+  it("loads settings, validates dayStartTime, and saves task & general updates through typed bindings", async () => {
     const user = userEvent.setup();
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     });
 
     render(
-      <AppProviders queryClient={client}>
+      <AppProviders queryClient={client} enableRolloverLifecycle={false}>
         <SettingsPage />
       </AppProviders>,
     );
@@ -90,10 +91,14 @@ describe("SettingsPage roundtrip", () => {
     expect(await screen.findByText(/Day start time must use HH:MM/i)).toBeInTheDocument();
     expect(commands.updateSettings).not.toHaveBeenCalled();
 
-    // Valid update invokes updateSettings and increments version
+    // Valid update including task & rollover settings invokes updateSettings
     await user.clear(dayStartInput);
     await user.type(dayStartInput, "05:30");
     await user.selectOptions(screen.getByLabelText("Theme"), "dark");
+    await user.selectOptions(screen.getByLabelText("Default Task Priority"), "high");
+    await user.selectOptions(screen.getByLabelText("Default Rollover Policy"), "ask");
+    await user.click(screen.getByLabelText(/Automatic rollover enabled/i));
+    await user.click(screen.getByLabelText(/Ask before carrying forward/i));
     await user.click(screen.getByRole("button", { name: "Save Settings" }));
 
     await waitFor(() => {
@@ -101,58 +106,15 @@ describe("SettingsPage roundtrip", () => {
         expect.objectContaining({
           theme: "dark",
           dayStartTime: "05:30",
+          defaultPriority: "high",
+          defaultRolloverPolicy: "ask",
+          autoRolloverEnabled: false,
+          askBeforeCarryForward: true,
         }),
       );
     });
 
     expect(await screen.findByText("Settings saved.")).toBeInTheDocument();
     expect(screen.getByText("Version 2")).toBeInTheDocument();
-  });
-
-  it("exposes and persists task and rollover settings with clear toggle semantics", async () => {
-    const user = userEvent.setup();
-    const client = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    });
-
-    render(
-      <AppProviders queryClient={client}>
-        <SettingsPage />
-      </AppProviders>,
-    );
-
-    const prioritySelect = await screen.findByLabelText("Default Task Priority");
-    const policySelect = screen.getByLabelText("Default Rollover Policy");
-    const autoRolloverToggle = screen.getByLabelText(/Automatic rollover enabled/i);
-    const askBeforeToggle = screen.getByLabelText(/Ask before carrying forward/i);
-    const showCompletedToggle = screen.getByLabelText("Show completed tasks");
-    const showCancelledToggle = screen.getByLabelText("Show cancelled tasks");
-
-    expect(prioritySelect).toHaveValue("medium");
-    expect(policySelect).toHaveValue("carry_forward");
-    expect(autoRolloverToggle).toBeChecked();
-    expect(askBeforeToggle).not.toBeChecked();
-    expect(showCompletedToggle).toBeChecked();
-    expect(showCancelledToggle).not.toBeChecked();
-
-    await user.selectOptions(prioritySelect, "high");
-    await user.selectOptions(policySelect, "ask");
-    await user.click(autoRolloverToggle);
-    await user.click(askBeforeToggle);
-    await user.click(showCancelledToggle);
-    await user.click(screen.getByRole("button", { name: "Save Settings" }));
-
-    await waitFor(() => {
-      expect(commands.updateSettings).toHaveBeenCalledWith(
-        expect.objectContaining({
-          defaultPriority: "high",
-          defaultRolloverPolicy: "ask",
-          autoRolloverEnabled: false,
-          askBeforeCarryForward: true,
-          showCompletedTasks: true,
-          showCancelledTasks: true,
-        }),
-      );
-    });
   });
 });

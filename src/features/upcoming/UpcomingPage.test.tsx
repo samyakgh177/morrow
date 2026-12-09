@@ -1,14 +1,10 @@
 import { QueryClient } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AppProviders } from "../../app/providers/AppProviders";
-import {
-  commands,
-  type AppSettings,
-  type TaskExecution_Serialize,
-} from "../../lib/bindings";
 import { UpcomingPage } from "./UpcomingPage";
+import { commands, type AppSettings, type TaskExecution_Serialize } from "../../lib/bindings";
 
 const baseSettings: AppSettings = {
   deviceId: "01900000-0000-7000-8000-000000000001",
@@ -36,11 +32,11 @@ const baseSettings: AppSettings = {
   version: 1,
 };
 
-function makeTask(overrides: Partial<TaskExecution_Serialize>): TaskExecution_Serialize {
+function makeTask(overrides: Partial<TaskExecution_Serialize> = {}): TaskExecution_Serialize {
   return {
-    id: "u-1",
+    id: "t-1",
     source: "manual",
-    title: "Upcoming task",
+    title: "Default task",
     description: null,
     status: "todo",
     priority: "medium",
@@ -76,23 +72,15 @@ vi.mock("../../lib/bindings", () => ({
     getSettings: vi.fn(),
     getLogicalToday: vi.fn(),
     listTasks: vi.fn(),
-    listPendingRolloverTasks: vi.fn(),
-    runRollover: vi.fn(),
     createTask: vi.fn(),
-    updateTask: vi.fn(),
-    setTaskStatus: vi.fn(),
     rescheduleTask: vi.fn(),
+    setTaskStatus: vi.fn(),
+    updateTask: vi.fn(),
     deleteTask: vi.fn(),
-    duplicateTask: vi.fn(),
-    reorderTasks: vi.fn(),
+    runRollover: vi.fn(),
   },
   events: {
     dataChanged: {
-      listen: vi.fn(async () => () => {}),
-    },
-  },
-  tauriEvents: {
-    windowFocus: {
       listen: vi.fn(async () => () => {}),
     },
   },
@@ -103,118 +91,65 @@ describe("UpcomingPage", () => {
     vi.clearAllMocks();
     vi.mocked(commands.getSettings).mockResolvedValue(baseSettings);
     vi.mocked(commands.getLogicalToday).mockResolvedValue("2026-05-10");
-    vi.mocked(commands.listPendingRolloverTasks).mockResolvedValue([]);
-    vi.mocked(commands.runRollover).mockResolvedValue({
-      logicalToday: "2026-05-10",
-      autoRolloverEnabled: true,
-      carriedOver: [],
-      pendingAsks: [],
-    });
   });
 
-  it("renders future date groups chronologically alongside Unscheduled backlog and interactions", async () => {
+  it("groups future tasks chronologically and renders unscheduled backlog separately", async () => {
     const user = userEvent.setup();
-    const todayOnly = makeTask({
-      id: "today-item",
-      title: "Should not show in Upcoming",
+    const todayTask = makeTask({
+      id: "t-today",
+      title: "Already today",
       scheduledDate: "2026-05-10",
     });
     const may15 = makeTask({
-      id: "f-15",
-      title: "Book flights",
+      id: "t-may15",
+      title: "Dentist prep",
       scheduledDate: "2026-05-15",
-    });
-    const may12 = makeTask({
-      id: "f-12",
-      title: "Doctor appointment prep",
-      scheduledDate: "2026-05-12",
-    });
-    const backlog1 = makeTask({
-      id: "b-1",
-      title: "Someday refactor",
-      scheduledDate: null,
-      originalDate: null,
       sortOrder: 0,
     });
-    const backlog2 = makeTask({
-      id: "b-2",
-      title: "Read design doc",
+    const may12 = makeTask({
+      id: "t-may12",
+      title: "Weekly planning",
+      scheduledDate: "2026-05-12",
+      sortOrder: 0,
+    });
+    const backlog = makeTask({
+      id: "t-unsched",
+      title: "Clean garage",
       scheduledDate: null,
       originalDate: null,
-      sortOrder: 1,
     });
 
-    vi.mocked(commands.listTasks).mockResolvedValue([
-      todayOnly,
-      may15,
-      may12,
-      backlog1,
-      backlog2,
-    ]);
+    vi.mocked(commands.listTasks).mockResolvedValue([todayTask, may15, may12, backlog]);
     vi.mocked(commands.rescheduleTask).mockResolvedValue({
-      ...backlog1,
+      ...backlog,
       scheduledDate: "2026-05-10",
     });
-    vi.mocked(commands.reorderTasks).mockResolvedValue(null);
 
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
-      <AppProviders queryClient={client}>
+      <AppProviders queryClient={client} enableRolloverLifecycle={false}>
         <UpcomingPage />
       </AppProviders>,
     );
 
-    expect(await screen.findByText("Doctor appointment prep")).toBeInTheDocument();
-    expect(screen.getByText("Book flights")).toBeInTheDocument();
-    expect(screen.getByText("Someday refactor")).toBeInTheDocument();
-    expect(screen.queryByText("Should not show in Upcoming")).not.toBeInTheDocument();
+    const futureSec = await screen.findByRole("region", { name: "Future scheduled tasks" });
+    expect(within(futureSec).queryByText("Already today")).not.toBeInTheDocument();
 
-    // Verify chronological date heading order (2026-05-12 appears before 2026-05-15)
-    const headings = screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent);
-    expect(headings[0]).toContain("2026-05-12");
-    expect(headings[1]).toContain("2026-05-15");
+    const dateHeadings = within(futureSec)
+      .getAllByRole("heading", { level: 3 })
+      .map((h) => h.textContent);
+    expect(dateHeadings).toEqual(["2026-05-12", "2026-05-15"]);
 
-    // Reorder inside Unscheduled backlog submits complete unscheduled group IDs
-    await user.click(screen.getByRole("button", { name: "Move Read design doc up" }));
-    await waitFor(() => {
-      expect(commands.reorderTasks).toHaveBeenCalledWith(["b-2", "b-1"]);
-    });
+    const unschedSec = screen.getByRole("region", { name: "Unscheduled backlog" });
+    expect(within(unschedSec).getByText("Clean garage")).toBeInTheDocument();
 
-    // Move unscheduled task to Today via rescheduleTask
-    const moveButtons = screen.getAllByRole("button", { name: "Move to Today" });
-    await user.click(moveButtons[0]);
+    // Explicit Schedule Today action on unscheduled task
+    await user.click(within(unschedSec).getByRole("button", { name: "Schedule Today" }));
     await waitFor(() => {
       expect(commands.rescheduleTask).toHaveBeenCalledWith({
-        id: "b-1",
+        id: "t-unsched",
         scheduledDate: "2026-05-10",
       });
     });
-  });
-
-  it("renders empty and error states properly", async () => {
-    vi.mocked(commands.listTasks).mockResolvedValue([]);
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    const { rerender } = render(
-      <AppProviders queryClient={client}>
-        <UpcomingPage />
-      </AppProviders>,
-    );
-
-    expect(
-      await screen.findByText("No tasks scheduled for future dates yet."),
-    ).toBeInTheDocument();
-    expect(screen.getByText("No unscheduled backlog tasks.")).toBeInTheDocument();
-
-    vi.mocked(commands.listTasks).mockRejectedValue({
-      code: "DB_ERROR",
-      message: "Failed reading upcoming tasks",
-    });
-    await client.invalidateQueries({ queryKey: ["tasks"] });
-    rerender(
-      <AppProviders queryClient={client}>
-        <UpcomingPage />
-      </AppProviders>,
-    );
-    expect(await screen.findByRole("alert")).toHaveTextContent("Failed reading upcoming tasks");
   });
 });

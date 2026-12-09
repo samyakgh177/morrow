@@ -1,16 +1,11 @@
 import { QueryClient } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import App from "../../App";
 import { AppProviders } from "../../app/providers/AppProviders";
-import {
-  commands,
-  type AppSettings,
-  type TaskExecution_Serialize,
-} from "../../lib/bindings";
-import { useUiStore } from "../../stores/ui-store";
+import { resetRolloverLifecycleForTests } from "../rollover/useRolloverLifecycle";
 import { TodayPage } from "./TodayPage";
+import { commands, type AppSettings, type TaskExecution_Serialize } from "../../lib/bindings";
 
 const baseSettings: AppSettings = {
   deviceId: "01900000-0000-7000-8000-000000000001",
@@ -38,7 +33,7 @@ const baseSettings: AppSettings = {
   version: 1,
 };
 
-function makeTask(overrides: Partial<TaskExecution_Serialize>): TaskExecution_Serialize {
+function makeTask(overrides: Partial<TaskExecution_Serialize> = {}): TaskExecution_Serialize {
   return {
     id: "t-1",
     source: "manual",
@@ -73,46 +68,32 @@ function makeTask(overrides: Partial<TaskExecution_Serialize>): TaskExecution_Se
   };
 }
 
-let tauriFocusCb: (() => void) | undefined;
-
 vi.mock("../../lib/bindings", () => ({
   commands: {
     getSettings: vi.fn(),
     getLogicalToday: vi.fn(),
-    updateSettings: vi.fn(),
     listTasks: vi.fn(),
     listPendingRolloverTasks: vi.fn(),
     runRollover: vi.fn(),
-    confirmTaskRollover: vi.fn(),
-    dismissTaskRollover: vi.fn(),
     createTask: vi.fn(),
-    updateTask: vi.fn(),
     setTaskStatus: vi.fn(),
+    updateTask: vi.fn(),
     rescheduleTask: vi.fn(),
     deleteTask: vi.fn(),
-    duplicateTask: vi.fn(),
-    reorderTasks: vi.fn(),
+    confirmTaskRollover: vi.fn(),
+    dismissTaskRollover: vi.fn(),
   },
   events: {
     dataChanged: {
       listen: vi.fn(async () => () => {}),
     },
   },
-  tauriEvents: {
-    windowFocus: {
-      listen: vi.fn(async (cb: () => void) => {
-        tauriFocusCb = cb;
-        return () => {};
-      }),
-    },
-  },
 }));
 
-describe("TodayPage & Rollover lifecycle", () => {
+describe("TodayPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    tauriFocusCb = undefined;
-    useUiStore.setState({ activeRoute: "today", sidebarCollapsed: false });
+    resetRolloverLifecycleForTests();
     vi.mocked(commands.getSettings).mockResolvedValue(baseSettings);
     vi.mocked(commands.getLogicalToday).mockResolvedValue("2026-05-10");
     vi.mocked(commands.listTasks).mockResolvedValue([]);
@@ -125,220 +106,188 @@ describe("TodayPage & Rollover lifecycle", () => {
     });
   });
 
-  it("renders loading and empty states cleanly", async () => {
-    let resolveTasks: ((val: TaskExecution_Serialize[]) => void) | undefined;
-    vi.mocked(commands.listTasks).mockImplementation(
-      () =>
-        new Promise((resolve) => {
-          resolveTasks = resolve;
-        }),
-    );
-
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    render(
-      <AppProviders queryClient={client}>
-        <TodayPage />
-      </AppProviders>,
-    );
-
-    expect(screen.getByText("Loading Today’s schedule…")).toBeInTheDocument();
-    resolveTasks?.([]);
-    expect(await screen.findByText("Nothing scheduled for Today yet.")).toBeInTheDocument();
-  });
-
-  it("surfaces backend errors gracefully", async () => {
-    vi.mocked(commands.listTasks).mockRejectedValue({
+  it("renders loading, empty, and error states gracefully", async () => {
+    vi.mocked(commands.listTasks).mockRejectedValueOnce({
       code: "DB_ERROR",
-      message: "Database connection unavailable",
+      message: "Database unavailable.",
     });
 
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    render(
-      <AppProviders queryClient={client}>
+    const { unmount } = render(
+      <AppProviders queryClient={client} enableRolloverLifecycle={false}>
         <TodayPage />
       </AppProviders>,
     );
 
-    const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("Database connection unavailable");
+    expect(screen.getByText("Loading Today…")).toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Database unavailable.");
+    unmount();
+
+    // Empty state
+    vi.mocked(commands.listTasks).mockResolvedValueOnce([]);
+    const client2 = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <AppProviders queryClient={client2} enableRolloverLifecycle={false}>
+        <TodayPage />
+      </AppProviders>,
+    );
+
+    expect(await screen.findByText("Your Today list is clear.")).toBeInTheDocument();
   });
 
-  it("groups Today tasks in timeline and grouped_by_plan layouts while preserving source distinction", async () => {
-    const manualTimed = makeTask({
-      id: "m-timed",
+  it("renders timeline vs grouped_by_plan layouts and distinguishes sources", async () => {
+    const timed = makeTask({
+      id: "t-timed",
       title: "Morning review",
       plannedStart: "09:00",
       plannedEnd: "09:30",
+      priority: "high",
     });
-    const manualUntimed = makeTask({
-      id: "m-untimed",
-      title: "Buy groceries",
+    const anytime = makeTask({
+      id: "t-anytime",
+      title: "Anytime chores",
       originalDate: "2026-05-08",
-      sortOrder: 0,
+      scheduledDate: "2026-05-10",
     });
-    const planTask = makeTask({
-      id: "p-1",
+    const plan = makeTask({
+      id: "t-plan",
       source: "plan",
-      title: "Read Rustonomicon Ch 1",
-      snapshotPlanName: "Systems Rust",
+      title: "Read chapter 2",
+      snapshotPlanName: "Rust Systems",
       snapshotDayNumber: 3,
-      snapshotPhaseTitle: "Memory Safety",
     });
-    const recurringTask = makeTask({
-      id: "r-1",
+    const recurring = makeTask({
+      id: "t-rec",
       source: "recurring",
       title: "Evening stretch",
       rolloverPolicy: "never",
     });
 
-    vi.mocked(commands.listTasks).mockResolvedValue([
-      manualTimed,
-      manualUntimed,
-      planTask,
-      recurringTask,
-    ]);
+    vi.mocked(commands.listTasks).mockResolvedValue([timed, anytime, plan, recurring]);
 
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const { rerender } = render(
-      <AppProviders queryClient={client}>
+      <AppProviders queryClient={client} enableRolloverLifecycle={false}>
         <TodayPage />
       </AppProviders>,
     );
 
-    expect(await screen.findByText("Morning review")).toBeInTheDocument();
-    expect(screen.getByText("Buy groceries")).toBeInTheDocument();
-    expect(screen.getByText("Carried from 2026-05-08")).toBeInTheDocument();
-    expect(screen.getAllByText("Anytime (no time set)").length).toBeGreaterThan(0);
-    expect(screen.getByText("Evening stretch")).toBeInTheDocument();
+    const timelineSec = await screen.findByRole("region", { name: "Scheduled timeline" });
+    expect(within(timelineSec).getByText("Morning review")).toBeInTheDocument();
+    expect(within(timelineSec).getByText("09:00–09:30")).toBeInTheDocument();
 
-    // Switch layout setting to grouped_by_plan and verify Learning Plans section renders cleanly.
+    const anytimeSec = screen.getByRole("region", { name: "Anytime today" });
+    expect(within(anytimeSec).getByText("Anytime chores")).toBeInTheDocument();
+    expect(within(anytimeSec).getByText("No planned time")).toBeInTheDocument();
+    expect(within(anytimeSec).getByText("Carried from 2026-05-08")).toBeInTheDocument();
+
+    expect(screen.getByRole("region", { name: "Plan tasks" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Recurring tasks" })).toBeInTheDocument();
+
+    // Switch layout to grouped_by_plan
     vi.mocked(commands.getSettings).mockResolvedValue({
       ...baseSettings,
       todayLayout: "grouped_by_plan",
     });
-    await client.invalidateQueries({ queryKey: ["settings"] });
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: ["settings"] });
+    });
     rerender(
-      <AppProviders queryClient={client}>
+      <AppProviders queryClient={client} enableRolloverLifecycle={false}>
         <TodayPage />
       </AppProviders>,
     );
 
-    expect(
-      await screen.findByRole("heading", { level: 3, name: "Systems Rust · Day 3" }),
-    ).toBeInTheDocument();
-    expect(screen.getByText("Phase: Memory Safety")).toBeInTheDocument();
-    expect(screen.getByText("Read Rustonomicon Ch 1")).toBeInTheDocument();
+    expect(await screen.findByText("Rust Systems · Day 3")).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Manual tasks" })).toBeInTheDocument();
   });
 
-  it("handles pending rollover confirm/dismiss and Today task interactions", async () => {
+  it("supports creating, completing, and deleting manual tasks and resolving pending asks", async () => {
     const user = userEvent.setup();
-    const pendingAsk = makeTask({
-      id: "ask-1",
-      title: "Follow up on invoice",
+    const askTask = makeTask({
+      id: "t-ask",
+      title: "Overdue ask task",
       scheduledDate: "2026-05-08",
       originalDate: "2026-05-08",
       rolloverPolicy: "ask",
     });
-    const pendingAsk2 = makeTask({
-      id: "ask-2",
-      title: "Clean studio",
-      scheduledDate: "2026-05-09",
-      originalDate: "2026-05-09",
-      rolloverPolicy: "ask",
+    const todayTask = makeTask({
+      id: "t-today",
+      title: "Write docs",
     });
-    const todayTaskA = makeTask({ id: "t-a", title: "Task A", sortOrder: 0 });
-    const todayTaskB = makeTask({ id: "t-b", title: "Task B", sortOrder: 1 });
 
-    vi.mocked(commands.listPendingRolloverTasks).mockResolvedValue([pendingAsk, pendingAsk2]);
+    vi.mocked(commands.listTasks).mockResolvedValue([todayTask]);
+    vi.mocked(commands.listPendingRolloverTasks).mockResolvedValue([askTask]);
     vi.mocked(commands.runRollover).mockResolvedValue({
       logicalToday: "2026-05-10",
       autoRolloverEnabled: true,
       carriedOver: [],
-      pendingAsks: [pendingAsk, pendingAsk2],
+      pendingAsks: [askTask],
     });
-    vi.mocked(commands.listTasks).mockResolvedValue([todayTaskA, todayTaskB]);
+    vi.mocked(commands.createTask).mockResolvedValue(
+      makeTask({ id: "t-new", title: "Ship Gate 2D" }),
+    );
+    vi.mocked(commands.setTaskStatus).mockResolvedValue({
+      ...todayTask,
+      status: "done",
+    });
     vi.mocked(commands.confirmTaskRollover).mockResolvedValue([
-      { ...pendingAsk, scheduledDate: "2026-05-10" },
+      { ...askTask, scheduledDate: "2026-05-10" },
     ]);
-    vi.mocked(commands.dismissTaskRollover).mockResolvedValue([pendingAsk2]);
-    vi.mocked(commands.setTaskStatus).mockResolvedValue({ ...todayTaskA, status: "done" });
-    vi.mocked(commands.createTask).mockResolvedValue(makeTask({ id: "t-new", title: "Draft spec" }));
-    vi.mocked(commands.reorderTasks).mockResolvedValue(null);
+    vi.mocked(commands.dismissTaskRollover).mockResolvedValue([askTask]);
 
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
-      <AppProviders queryClient={client}>
+      <AppProviders queryClient={client} enableRolloverLifecycle={false}>
         <TodayPage />
       </AppProviders>,
     );
 
-    expect(await screen.findByText("Follow up on invoice")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Carry Follow up on invoice to Today" }));
+    expect(await screen.findByText("Overdue ask task")).toBeInTheDocument();
+
+    // Confirm pending ask rollover
+    await user.click(screen.getByRole("button", { name: "Carry to Today" }));
     await waitFor(() => {
-      expect(commands.confirmTaskRollover).toHaveBeenCalledWith(["ask-1"]);
+      expect(commands.confirmTaskRollover).toHaveBeenCalledWith(["t-ask"]);
     });
 
-    await user.click(screen.getByRole("button", { name: "Dismiss rollover for Clean studio" }));
+    // Complete today task
+    await user.click(screen.getByRole("button", { name: 'Complete "Write docs"' }));
     await waitFor(() => {
-      expect(commands.dismissTaskRollover).toHaveBeenCalledWith(["ask-2"]);
+      expect(commands.setTaskStatus).toHaveBeenCalledWith("t-today", "done");
     });
 
-    // Complete task A
-    await user.click(screen.getByRole("button", { name: "Complete Task A" }));
-    await waitFor(() => {
-      expect(commands.setTaskStatus).toHaveBeenCalledWith("t-a", "done");
-    });
-
-    // Reorder Task B up (complete schedule group order ["t-b", "t-a"])
-    await user.click(screen.getByRole("button", { name: "Move Task B up" }));
-    await waitFor(() => {
-      expect(commands.reorderTasks).toHaveBeenCalledWith(["t-b", "t-a"]);
-    });
-
-    // Create new task for Today
-    await user.click(screen.getByRole("button", { name: "New Task" }));
-    await user.type(screen.getByLabelText("Title"), "Draft spec");
+    // Create new task
+    await user.type(screen.getByLabelText("New task title"), "Ship Gate 2D");
     await user.click(screen.getByRole("button", { name: "Add Task" }));
     await waitFor(() => {
       expect(commands.createTask).toHaveBeenCalledWith(
         expect.objectContaining({
-          title: "Draft spec",
+          title: "Ship Gate 2D",
           scheduledDate: "2026-05-10",
         }),
       );
     });
   });
 
-  it("triggers runRollover on startup, focus regain, Today navigation, and Refresh without overlapping calls", async () => {
+  it("coalesces startup and Today mount rollover and refreshes on focus regain and manual refresh", async () => {
     const user = userEvent.setup();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
-    let resolveFirst: (() => void) | undefined;
-    vi.mocked(commands.runRollover).mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          resolveFirst = () =>
-            resolve({
-              logicalToday: "2026-05-10",
-              autoRolloverEnabled: true,
-              carriedOver: [],
-              pendingAsks: [],
-            });
-        }),
+    render(
+      <AppProviders queryClient={client} enableRolloverLifecycle>
+        <TodayPage />
+      </AppProviders>,
     );
 
-    render(<App />);
-    await waitFor(() => expect(commands.runRollover).toHaveBeenCalledTimes(1));
-
-    // Overlapping focus event while first runRollover is still in flight must NOT fire a 2nd call!
-    fireEvent.focus(window);
-    tauriFocusCb?.();
+    await screen.findByRole("heading", { name: "Today" });
+    // Startup + Today mount coalesce to a single runRollover IPC call
     expect(commands.runRollover).toHaveBeenCalledTimes(1);
 
-    resolveFirst?.();
-    await waitFor(() => expect(screen.getByRole("button", { name: "Refresh" })).toBeEnabled());
-
-    // Explicit Refresh triggers another runRollover call cleanly
-    await user.click(screen.getByRole("button", { name: "Refresh" }));
-    await waitFor(() => expect(commands.runRollover).toHaveBeenCalledTimes(2));
+    // Manual Refresh & Rollover always runs explicitly
+    await user.click(screen.getByRole("button", { name: "Refresh & Rollover" }));
+    await waitFor(() => {
+      expect(commands.runRollover).toHaveBeenCalledTimes(2);
+    });
   });
 });

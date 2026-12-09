@@ -34,12 +34,12 @@ const mockSettings: AppSettings = {
 vi.mock("../../lib/bindings", () => ({
   commands: {
     getSettings: vi.fn(async () => mockSettings),
-    getLogicalToday: vi.fn(async () => "2026-12-09"),
+    getLogicalToday: vi.fn(async () => "2026-05-10"),
     updateSettings: vi.fn(async () => mockSettings),
     listTasks: vi.fn(async () => []),
     listPendingRolloverTasks: vi.fn(async () => []),
     runRollover: vi.fn(async () => ({
-      logicalToday: "2026-12-09",
+      logicalToday: "2026-05-10",
       autoRolloverEnabled: true,
       carriedOver: [],
       pendingAsks: [],
@@ -50,11 +50,6 @@ vi.mock("../../lib/bindings", () => ({
       listen: vi.fn(async () => () => {}),
     },
   },
-  tauriEvents: {
-    windowFocus: {
-      listen: vi.fn(async () => () => {}),
-    },
-  },
 }));
 
 describe("AppShell navigation", () => {
@@ -62,11 +57,11 @@ describe("AppShell navigation", () => {
     useUiStore.setState({ activeRoute: "today", sidebarCollapsed: false });
   });
 
-  it("renders Today placeholder initially and switches to Settings via sidebar", async () => {
+  it("renders Today initially and switches to Settings via sidebar", async () => {
     const user = userEvent.setup();
     render(<App />);
 
-    expect(screen.getByRole("heading", { name: "Today" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Today" })).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Settings" }));
     expect(await screen.findByRole("heading", { name: "Settings" })).toBeInTheDocument();

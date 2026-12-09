@@ -1,8 +1,8 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
+import { useAppRolloverLifecycle } from "../../features/rollover/useRolloverLifecycle";
 import { commands, events, type Theme } from "../../lib/bindings";
 import { queryKeys, queryRootsForDomain } from "../../lib/query-keys";
-import { RolloverProvider } from "../../features/tasks/RolloverProvider";
 
 function resolveAppliedTheme(theme: Theme): "light" | "dark" {
   if (theme === "dark" || theme === "light") {
@@ -73,7 +73,20 @@ function DataChangedSubscriber({ client }: { client: QueryClient }) {
   return null;
 }
 
-export function AppProviders({ children, queryClient }: { children: ReactNode; queryClient?: QueryClient }) {
+function RolloverLifecycleBridge() {
+  useAppRolloverLifecycle();
+  return null;
+}
+
+export function AppProviders({
+  children,
+  queryClient,
+  enableRolloverLifecycle = true,
+}: {
+  children: ReactNode;
+  queryClient?: QueryClient;
+  enableRolloverLifecycle?: boolean;
+}) {
   const [internalClient] = useState(
     () =>
       queryClient ??
@@ -91,7 +104,8 @@ export function AppProviders({ children, queryClient }: { children: ReactNode; q
     <QueryClientProvider client={internalClient}>
       <DataChangedSubscriber client={internalClient} />
       <ThemeAndEventBridge />
-      <RolloverProvider>{children}</RolloverProvider>
+      {enableRolloverLifecycle && <RolloverLifecycleBridge />}
+      {children}
     </QueryClientProvider>
   );
 }
