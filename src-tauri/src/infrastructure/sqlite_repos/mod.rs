@@ -1,4 +1,5 @@
 pub mod activity_event_repo;
+pub mod calendar_repo;
 pub mod inbox_repo;
 pub mod note_repo;
 pub mod recurrence_repo;

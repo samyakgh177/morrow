@@ -1,6 +1,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
+use crate::application::calendar_service::CalendarService;
 use crate::application::inbox_service::InboxService;
 use crate::application::note_service::NoteService;
 use crate::application::recurrence_service::RecurrenceService;
@@ -24,6 +25,7 @@ pub struct AppState {
     pub note_service: Arc<NoteService>,
     pub timer_service: Arc<TimerService>,
     pub recurrence_service: Arc<RecurrenceService>,
+    pub calendar_service: Arc<CalendarService>,
 }
 
 impl AppState {
@@ -68,7 +70,12 @@ impl AppState {
             clock.clone(),
             ids.clone(),
         ));
-        let recurrence_service = Arc::new(RecurrenceService::new(Arc::clone(&db), clock.clone(), ids));
+        let recurrence_service = Arc::new(RecurrenceService::new(
+            Arc::clone(&db),
+            clock.clone(),
+            ids.clone(),
+        ));
+        let calendar_service = Arc::new(CalendarService::new(Arc::clone(&db), clock.clone(), ids));
 
         Ok(Self {
             db,
@@ -80,6 +87,7 @@ impl AppState {
             note_service,
             timer_service,
             recurrence_service,
+            calendar_service,
         })
     }
 }

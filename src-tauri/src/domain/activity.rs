@@ -9,6 +9,7 @@ use crate::domain::error::{AppError, AppResult};
 pub enum ActivityEntityType {
     InboxItem,
     Note,
+    CalendarEvent,
 }
 
 impl ActivityEntityType {
@@ -16,6 +17,7 @@ impl ActivityEntityType {
         match self {
             Self::InboxItem => "inbox_item",
             Self::Note => "note",
+            Self::CalendarEvent => "calendar_event",
         }
     }
 
@@ -23,6 +25,7 @@ impl ActivityEntityType {
         match value {
             "inbox_item" => Ok(Self::InboxItem),
             "note" => Ok(Self::Note),
+            "calendar_event" => Ok(Self::CalendarEvent),
             _ => Err(AppError::Validation(format!(
                 "Invalid activity entity type: {value}"
             ))),

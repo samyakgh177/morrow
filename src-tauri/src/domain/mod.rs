@@ -1,4 +1,5 @@
 pub mod activity;
+pub mod calendar;
 pub mod clock;
 pub mod error;
 pub mod id;

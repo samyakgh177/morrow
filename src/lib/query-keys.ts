@@ -14,6 +14,10 @@ export const queryKeys = {
   inboxActivity: (id: string) => ["inbox", "activity", id] as const,
   notes: ["notes"] as const,
   noteActivity: (id: string) => ["notes", "activity", id] as const,
+  calendar: ["calendar"] as const,
+  calendarRange: (startDate: string, endDate: string, includeDeleted = false) =>
+    ["calendar", "range", startDate, endDate, includeDeleted] as const,
+  calendarActivity: (id: string) => ["calendar", "activity", id] as const,
 };
 
 export function queryRootsForDomain(domain: DataDomain): readonly (readonly string[])[] {
@@ -30,6 +34,8 @@ export function queryRootsForDomain(domain: DataDomain): readonly (readonly stri
       return [queryKeys.recurrence];
     case "timer":
       return [queryKeys.timer];
+    case "calendar":
+      return [queryKeys.calendar];
     default:
       return [[domain]];
   }

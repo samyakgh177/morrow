@@ -1,3 +1,4 @@
+pub mod calendar;
 pub mod events;
 pub mod inbox;
 pub mod notes;

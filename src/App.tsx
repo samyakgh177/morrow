@@ -1,6 +1,7 @@
 import { AppShell } from "./app/layout/AppShell";
 import { NAV_ITEMS } from "./app/navigation/nav-items";
 import { AppProviders } from "./app/providers/AppProviders";
+import { CalendarPage } from "./features/calendar/CalendarPage";
 import { InboxPage } from "./features/inbox/InboxPage";
 import { NotesPage } from "./features/notes/NotesPage";
 import { ModulePlaceholder } from "./features/placeholder/ModulePlaceholder";
@@ -18,6 +19,9 @@ function ActiveScreen() {
   }
   if (activeRoute === "upcoming") {
     return <UpcomingPage />;
+  }
+  if (activeRoute === "calendar") {
+    return <CalendarPage />;
   }
   if (activeRoute === "recurring") {
     return <RecurringPage />;

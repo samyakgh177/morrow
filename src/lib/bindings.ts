@@ -68,6 +68,13 @@ export const commands = {
 	updateRecurringSeries: (input: UpdateRecurringSeriesInput_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<RecurringSeriesView_Serialize>("update_recurring_series", { input }, options),
 	deleteRecurringOccurrence: (occurrenceId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("delete_recurring_occurrence", { occurrenceId }, options),
 	restoreRecurringOccurrence: (occurrenceId: string, options?: InvokeOptions) => __TAURI_INVOKE<TaskExecution_Serialize>("restore_recurring_occurrence", { occurrenceId }, options),
+	createCalendarEvent: (input: CreateCalendarEventInput_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<CalendarEvent_Serialize>("create_calendar_event", { input }, options),
+	getCalendarEvent: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<CalendarEvent_Serialize>("get_calendar_event", { id }, options),
+	listCalendarEventsInRange: (query: CalendarRangeQuery_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<CalendarEvent_Serialize[]>("list_calendar_events_in_range", { query }, options),
+	updateCalendarEvent: (input: UpdateCalendarEventInput_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<CalendarEvent_Serialize>("update_calendar_event", { input }, options),
+	deleteCalendarEvent: (id: string, expectedVersion: number, options?: InvokeOptions) => __TAURI_INVOKE<CalendarEvent_Serialize>("delete_calendar_event", { id, expectedVersion }, options),
+	restoreCalendarEvent: (id: string, expectedVersion: number, options?: InvokeOptions) => __TAURI_INVOKE<CalendarEvent_Serialize>("restore_calendar_event", { id, expectedVersion }, options),
+	listCalendarEventActivity: (eventId: string, options?: InvokeOptions) => __TAURI_INVOKE<ActivityEvent_Serialize[]>("list_calendar_event_activity", { eventId }, options),
 };
 
 /** Events */
@@ -189,6 +196,70 @@ export type AppSettings = {
 	version: number,
 };
 
+/**  Standalone calendar event entity mapped to `calendar_events`. */
+export type CalendarEvent = CalendarEvent_Serialize | CalendarEvent_Deserialize;
+
+/**  Standalone calendar event entity mapped to `calendar_events`. */
+export type CalendarEvent_Deserialize = {
+	id: string,
+	title: string,
+	description?: string | null,
+	allDay: boolean,
+	startAt?: string | null,
+	endAt?: string | null,
+	startDate?: string | null,
+	endDate?: string | null,
+	location?: string | null,
+	color?: string | null,
+	reminderMinutes?: number | null,
+	areaId?: string | null,
+	projectId?: string | null,
+	goalId?: string | null,
+	createdAt: string,
+	updatedAt: string,
+	deletedAt?: string | null,
+	version: number,
+};
+
+/**  Standalone calendar event entity mapped to `calendar_events`. */
+export type CalendarEvent_Serialize = {
+	id: string,
+	title: string,
+	description: string | null,
+	allDay: boolean,
+	startAt: string | null,
+	endAt: string | null,
+	startDate: string | null,
+	endDate: string | null,
+	location: string | null,
+	color: string | null,
+	reminderMinutes: number | null,
+	areaId: string | null,
+	projectId: string | null,
+	goalId: string | null,
+	createdAt: string,
+	updatedAt: string,
+	deletedAt: string | null,
+	version: number,
+};
+
+/**  Query parameters for listing calendar events overlapping an inclusive local date range. */
+export type CalendarRangeQuery = CalendarRangeQuery_Serialize | CalendarRangeQuery_Deserialize;
+
+/**  Query parameters for listing calendar events overlapping an inclusive local date range. */
+export type CalendarRangeQuery_Deserialize = {
+	rangeStartDate: string,
+	rangeEndDate: string,
+	includeDeleted?: boolean | null,
+};
+
+/**  Query parameters for listing calendar events overlapping an inclusive local date range. */
+export type CalendarRangeQuery_Serialize = {
+	rangeStartDate: string,
+	rangeEndDate: string,
+	includeDeleted: boolean | null,
+};
+
 export type CalendarView = "day" | "week" | "month";
 
 /**  Input for converting an unprocessed Inbox item into a Markdown note. */
@@ -234,6 +305,43 @@ export type ConvertInboxToTaskInput_Serialize = {
 };
 
 export type ConvertedEntityType = "task" | "project" | "goal" | "note" | "calendar_event";
+
+/**  Input for creating a standalone calendar event (either timed or inclusive all-day). */
+export type CreateCalendarEventInput = CreateCalendarEventInput_Serialize | CreateCalendarEventInput_Deserialize;
+
+/**  Input for creating a standalone calendar event (either timed or inclusive all-day). */
+export type CreateCalendarEventInput_Deserialize = {
+	title: string,
+	description?: string | null,
+	allDay: boolean,
+	startAt?: string | null,
+	endAt?: string | null,
+	startDate?: string | null,
+	endDate?: string | null,
+	location?: string | null,
+	color?: string | null,
+	reminderMinutes?: number | null,
+	areaId?: string | null,
+	projectId?: string | null,
+	goalId?: string | null,
+};
+
+/**  Input for creating a standalone calendar event (either timed or inclusive all-day). */
+export type CreateCalendarEventInput_Serialize = {
+	title: string,
+	description: string | null,
+	allDay: boolean,
+	startAt: string | null,
+	endAt: string | null,
+	startDate: string | null,
+	endDate: string | null,
+	location: string | null,
+	color: string | null,
+	reminderMinutes: number | null,
+	areaId: string | null,
+	projectId: string | null,
+	goalId: string | null,
+};
 
 /**  Input for capturing a new Inbox item. */
 export type CreateInboxItemInput = CreateInboxItemInput_Serialize | CreateInboxItemInput_Deserialize;
@@ -927,6 +1035,54 @@ export type TimerStartOutcome_Serialize = {
 };
 
 export type TodayLayout = "timeline" | "grouped_by_plan";
+
+/**
+ *  Input for updating an existing calendar event.
+ *  `all_day` is intentionally absent: event type cannot change after creation.
+ */
+export type UpdateCalendarEventInput = UpdateCalendarEventInput_Serialize | UpdateCalendarEventInput_Deserialize;
+
+/**
+ *  Input for updating an existing calendar event.
+ *  `all_day` is intentionally absent: event type cannot change after creation.
+ */
+export type UpdateCalendarEventInput_Deserialize = {
+	id: string,
+	expectedVersion: number,
+	title?: string | null,
+	description?: string | null,
+	startAt?: string | null,
+	endAt?: string | null,
+	startDate?: string | null,
+	endDate?: string | null,
+	location?: string | null,
+	color?: string | null,
+	reminderMinutes?: number | null,
+	areaId?: string | null,
+	projectId?: string | null,
+	goalId?: string | null,
+};
+
+/**
+ *  Input for updating an existing calendar event.
+ *  `all_day` is intentionally absent: event type cannot change after creation.
+ */
+export type UpdateCalendarEventInput_Serialize = {
+	id: string,
+	expectedVersion: number,
+	title: string | null,
+	description: string | null,
+	startAt: string | null,
+	endAt: string | null,
+	startDate: string | null,
+	endDate: string | null,
+	location: string | null,
+	color: string | null,
+	reminderMinutes: number | null,
+	areaId: string | null,
+	projectId: string | null,
+	goalId: string | null,
+};
 
 /**  Input for updating an unprocessed Inbox item. */
 export type UpdateInboxItemInput = UpdateInboxItemInput_Serialize | UpdateInboxItemInput_Deserialize;

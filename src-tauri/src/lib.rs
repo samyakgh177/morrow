@@ -9,6 +9,11 @@ use tauri::Manager;
 use tauri_specta::{Builder, collect_commands, collect_events};
 
 use crate::app_state::AppState;
+use crate::commands::calendar::{
+    create_calendar_event, delete_calendar_event, get_calendar_event,
+    list_calendar_event_activity, list_calendar_events_in_range, restore_calendar_event,
+    update_calendar_event,
+};
 use crate::commands::events::DataChanged;
 use crate::commands::inbox::{
     archive_inbox_item, capture_inbox_item, convert_inbox_to_note, convert_inbox_to_task,
@@ -104,6 +109,13 @@ fn specta_builder() -> Builder<tauri::Wry> {
             update_recurring_series,
             delete_recurring_occurrence,
             restore_recurring_occurrence,
+            create_calendar_event,
+            get_calendar_event,
+            list_calendar_events_in_range,
+            update_calendar_event,
+            delete_calendar_event,
+            restore_calendar_event,
+            list_calendar_event_activity,
         ])
         .events(collect_events![DataChanged])
 }
