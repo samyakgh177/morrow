@@ -16,9 +16,10 @@ export function useLogicalTodayQuery() {
   });
 }
 
-export function useTasksQuery(filter: TaskFilter_Deserialize = {}) {
+export function useTasksQuery(filter: TaskFilter_Deserialize = {}, enabled = true) {
   return useQuery({
     queryKey: [...queryKeys.tasks, filter],
+    enabled,
     queryFn: () => commands.listTasks(filter),
   });
 }

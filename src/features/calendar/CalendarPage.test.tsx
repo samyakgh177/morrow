@@ -148,7 +148,9 @@ describe("Gate 5A Calendar Day View & Standalone Events", () => {
       editingRecurringOccurrence: null,
       calendarEventModal: null,
     });
-    mockCommands.getSettings.mockResolvedValue(makeSettings());
+    mockCommands.getSettings.mockResolvedValue(
+      makeSettings({ defaultCalendarView: "day" }),
+    );
     mockCommands.getLogicalToday.mockResolvedValue("2026-12-31");
     mockCommands.getActiveTimer.mockResolvedValue(null);
     mockCommands.runRollover.mockResolvedValue({
@@ -454,5 +456,127 @@ describe("Gate 5A Calendar Day View & Standalone Events", () => {
         }),
       );
     });
+  });
+
+  it("initializes from defaultCalendarView, renders Week view with weekStartsOn, spans multi-day & timed events, navigates weeks, and opens Day view on date click", async () => {
+    // 2026-12-31 is Thursday; with sunday start, week is 2026-12-27..2027-01-02
+    mockCommands.getSettings.mockResolvedValue(
+      makeSettings({ defaultCalendarView: "week", weekStartsOn: "sunday" }),
+    );
+    const multiAllDay = makeEvent({
+      id: "evt-span",
+      title: "Winter Retreat",
+      allDay: true,
+      startAt: null,
+      endAt: null,
+      startDate: "2026-12-30",
+      endDate: "2027-01-01",
+    });
+    const midnightTimed = makeEvent({
+      id: "evt-mid",
+      title: "NYE Countdown",
+      allDay: false,
+      startAt: "2027-01-01T04:00:00.000Z", // 2026-12-31 23:00 EST
+      endAt: "2027-01-01T06:00:00.000Z", // 2027-01-01 01:00 EST
+    });
+    mockCommands.listCalendarEventsInRange.mockResolvedValue([multiAllDay, midnightTimed]);
+
+    const client = makeClient();
+    render(
+      <QueryClientProvider client={client}>
+        <CalendarPage />
+      </QueryClientProvider>,
+    );
+
+    await screen.findByRole("region", { name: "Week calendar view" });
+    await waitFor(() => {
+      expect(mockCommands.listCalendarEventsInRange).toHaveBeenCalledWith({
+        rangeStartDate: "2026-12-27",
+        rangeEndDate: "2027-01-02",
+        includeDeleted: false,
+      });
+    });
+
+    // Multi-day all-day event appears on Dec 30, Dec 31, and Jan 1 (and not Dec 29)
+    expect(within(screen.getByTestId("week-day-2026-12-29")).queryByText("Winter Retreat")).not.toBeInTheDocument();
+    expect(within(screen.getByTestId("week-day-2026-12-30")).getByText("Winter Retreat")).toBeInTheDocument();
+    expect(within(screen.getByTestId("week-day-2026-12-31")).getByText("Winter Retreat")).toBeInTheDocument();
+    expect(within(screen.getByTestId("week-day-2027-01-01")).getByText("Winter Retreat")).toBeInTheDocument();
+
+    // Midnight-crossing timed event appears on both Dec 31 and Jan 1
+    expect(within(screen.getByTestId("week-day-2026-12-31")).getByText("NYE Countdown")).toBeInTheDocument();
+    expect(within(screen.getByTestId("week-day-2027-01-01")).getByText("NYE Countdown")).toBeInTheDocument();
+
+    // Next week steps by 7 days -> 2027-01-03..2027-01-09
+    fireEvent.click(screen.getByRole("button", { name: "Next week" }));
+    await waitFor(() => {
+      expect(mockCommands.listCalendarEventsInRange).toHaveBeenCalledWith({
+        rangeStartDate: "2027-01-03",
+        rangeEndDate: "2027-01-09",
+        includeDeleted: false,
+      });
+    });
+
+    // Clicking a date header opens that exact date in Day view
+    const nextWeekRegion = await screen.findByRole("region", { name: "Week calendar view" });
+    fireEvent.click(within(nextWeekRegion).getByRole("button", { name: "Open 2027-01-05 in Day view" }));
+    expect(await screen.findByRole("region", { name: "Standalone calendar events" })).toBeInTheDocument();
+    expect(screen.getByText(/Tuesday, Jan 5, 2027/)).toBeInTheDocument();
+  });
+
+  it("supports Month view, adjacent-month dates, month navigation across boundaries, and Day/Week/Month switching", async () => {
+    mockCommands.getSettings.mockResolvedValue(
+      makeSettings({ defaultCalendarView: "month", weekStartsOn: "monday" }),
+    );
+    mockCommands.getLogicalToday.mockResolvedValue("2026-12-31");
+
+    const adjEvent = makeEvent({
+      id: "evt-jan1",
+      title: "New Year Day",
+      allDay: true,
+      startAt: null,
+      endAt: null,
+      startDate: "2027-01-01",
+      endDate: "2027-01-01",
+    });
+    mockCommands.listCalendarEventsInRange.mockResolvedValue([adjEvent]);
+
+    const client = makeClient();
+    render(
+      <QueryClientProvider client={client}>
+        <CalendarPage />
+      </QueryClientProvider>,
+    );
+
+    await screen.findByRole("region", { name: "Month calendar view" });
+    // December 2026 (monday start) grid spans 2026-11-30..2027-01-03
+    await waitFor(() => {
+      expect(mockCommands.listCalendarEventsInRange).toHaveBeenCalledWith({
+        rangeStartDate: "2026-11-30",
+        rangeEndDate: "2027-01-03",
+        includeDeleted: false,
+      });
+    });
+
+    // Adjacent-month cell 2027-01-01 displays its event and is clickable
+    const jan1Cell = screen.getByTestId("month-cell-2027-01-01");
+    expect(within(jan1Cell).getByText("New Year Day")).toBeInTheDocument();
+
+    // Next month moves December 2026 -> January 2027
+    fireEvent.click(screen.getByRole("button", { name: "Next month" }));
+    expect(await screen.findByText("January 2027")).toBeInTheDocument();
+
+    // Switch to Week, then back to Month, then click an adjacent/current date to open Day view
+    fireEvent.click(screen.getByRole("button", { name: "Week" }));
+    expect(await screen.findByRole("region", { name: "Week calendar view" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Month" }));
+    const janMonthRegion = await screen.findByRole("region", { name: "Month calendar view" });
+
+    fireEvent.click(
+      within(janMonthRegion).getByRole("button", { name: "Open 2027-01-15 in Day view" }),
+    );
+    expect(await screen.findByRole("region", { name: "Standalone calendar events" })).toBeInTheDocument();
+    expect(screen.getByText(/Friday, Jan 15, 2027/)).toBeInTheDocument();
   });
 });

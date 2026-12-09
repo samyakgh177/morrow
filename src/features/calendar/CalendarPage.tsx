@@ -1,16 +1,32 @@
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Calendar, ChevronLeft, ChevronRight, Plus, RefreshCw } from "lucide-react";
-import { commands } from "../../lib/bindings";
+import { commands, type CalendarView } from "../../lib/bindings";
 import { getErrorMessage } from "../../lib/errors";
 import { queryKeys } from "../../lib/query-keys";
 import { useUiStore } from "../../stores/ui-store";
 import { useManualRolloverTrigger } from "../rollover/useRolloverLifecycle";
 import { useLogicalTodayQuery, useTasksQuery } from "../tasks/task-queries";
 import { CalendarDayView } from "./CalendarDayView";
-import { formatCalendarDayHeading, stepCalendarDate } from "./calendar-dates";
+import { CalendarMonthView } from "./CalendarMonthView";
+import { CalendarWeekView } from "./CalendarWeekView";
+import {
+  formatCalendarDayHeading,
+  formatMonthHeading,
+  formatWeekRangeHeading,
+  getMonthGrid,
+  getWeekRange,
+  stepCalendarDate,
+  stepCalendarMonth,
+} from "./calendar-dates";
 import { useCalendarEventsInRangeQuery } from "./calendar-queries";
 import { EventFormModal } from "./EventFormModal";
+
+const VIEW_LABELS: Record<CalendarView, string> = {
+  day: "Day",
+  week: "Week",
+  month: "Month",
+};
 
 export function CalendarPage() {
   const openEventModal = useUiStore((s) => s.openCalendarEventModal);
@@ -36,18 +52,45 @@ export function CalendarPage() {
   } = useLogicalTodayQuery();
 
   const [selectedDateOverride, setSelectedDateOverride] = useState<string | null>(null);
+  const [viewModeOverride, setViewModeOverride] = useState<CalendarView | null>(null);
   const [includeDeleted, setIncludeDeleted] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
   const selectedDate = selectedDateOverride ?? logicalToday ?? "";
+  const activeView: CalendarView =
+    viewModeOverride ?? settings?.defaultCalendarView ?? "week";
+  const weekStartsOn = settings?.weekStartsOn ?? "monday";
+  const timezone = settings?.timezone ?? "UTC";
+  const timeFormat = settings?.timeFormat ?? "24h";
+
+  const weekRange = selectedDate
+    ? getWeekRange(selectedDate, weekStartsOn)
+    : null;
+  const monthGrid = selectedDate
+    ? getMonthGrid(selectedDate, weekStartsOn)
+    : null;
+
+  const queryStartDate =
+    activeView === "day"
+      ? selectedDate
+      : activeView === "week"
+        ? (weekRange?.startDate ?? selectedDate)
+        : (monthGrid?.gridStartDate ?? selectedDate);
+
+  const queryEndDate =
+    activeView === "day"
+      ? selectedDate
+      : activeView === "week"
+        ? (weekRange?.endDate ?? selectedDate)
+        : (monthGrid?.gridEndDate ?? selectedDate);
 
   const {
     data: events = [],
     isLoading: isEventsLoading,
     error: eventsError,
   } = useCalendarEventsInRangeQuery(
-    selectedDate || undefined,
-    selectedDate || undefined,
+    queryStartDate || undefined,
+    queryEndDate || undefined,
     includeDeleted,
   );
 
@@ -55,22 +98,25 @@ export function CalendarPage() {
     data: scheduledTasks = [],
     isLoading: isTasksLoading,
     error: tasksError,
-  } = useTasksQuery(selectedDate ? { scheduledDate: selectedDate } : {});
+  } = useTasksQuery(
+    activeView === "day" && selectedDate ? { scheduledDate: selectedDate } : {},
+    activeView === "day" && Boolean(selectedDate),
+  );
 
   if (isTodayLoading || !logicalToday) {
     return (
-      <div className="mx-auto max-w-3xl rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 text-sm text-[var(--text-secondary)]">
+      <div className="mx-auto max-w-5xl rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 text-sm text-[var(--text-secondary)]">
         Loading Calendar…
       </div>
     );
   }
 
-  const loadError = todayError ?? eventsError ?? tasksError;
+  const loadError = todayError ?? eventsError ?? (activeView === "day" ? tasksError : null);
   if (loadError) {
     return (
       <div
         role="alert"
-        className="mx-auto max-w-3xl rounded-xl border border-red-400/50 bg-red-500/10 p-6 text-sm text-red-700 dark:text-red-300"
+        className="mx-auto max-w-5xl rounded-xl border border-red-400/50 bg-red-500/10 p-6 text-sm text-red-700 dark:text-red-300"
       >
         {getErrorMessage(loadError, "Failed to load Calendar.")}
       </div>
@@ -85,28 +131,87 @@ export function CalendarPage() {
     return true;
   });
 
+  const handleStepPeriod = (direction: -1 | 1) => {
+    if (activeView === "day") {
+      setSelectedDateOverride(stepCalendarDate(selectedDate, direction));
+    } else if (activeView === "week") {
+      setSelectedDateOverride(stepCalendarDate(selectedDate, direction * 7));
+    } else {
+      setSelectedDateOverride(stepCalendarMonth(selectedDate, direction));
+    }
+  };
+
+  const handleOpenDayView = (dateStr: string) => {
+    setSelectedDateOverride(dateStr);
+    setViewModeOverride("day");
+  };
+
+  const headingSubtitle =
+    activeView === "day"
+      ? `${formatCalendarDayHeading(selectedDate)} · ${selectedDate}`
+      : activeView === "week" && weekRange
+        ? `${formatWeekRangeHeading(weekRange.startDate, weekRange.endDate)} (${weekRange.startDate} – ${weekRange.endDate})`
+        : formatMonthHeading(selectedDate);
+
+  const prevLabel =
+    activeView === "day"
+      ? "Previous day"
+      : activeView === "week"
+        ? "Previous week"
+        : "Previous month";
+  const nextLabel =
+    activeView === "day"
+      ? "Next day"
+      : activeView === "week"
+        ? "Next week"
+        : "Next month";
+
   return (
-    <section className="mx-auto max-w-3xl space-y-6">
+    <section
+      className={`mx-auto space-y-6 ${
+        activeView === "day" ? "max-w-3xl" : "max-w-6xl"
+      }`}
+    >
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <div className="flex items-center gap-2">
             <Calendar className="h-5 w-5 text-[var(--accent)]" />
             <h1 className="text-2xl font-semibold tracking-tight">Calendar</h1>
             <span className="rounded-full bg-[var(--bg-muted)] px-2.5 py-0.5 text-xs font-medium text-[var(--text-secondary)]">
-              Day
+              {VIEW_LABELS[activeView]}
             </span>
           </div>
-          <p className="mt-1 text-sm text-[var(--text-secondary)]">
-            {formatCalendarDayHeading(selectedDate)} · {selectedDate}
-          </p>
+          <p className="mt-1 text-sm text-[var(--text-secondary)]">{headingSubtitle}</p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <div
+            role="group"
+            aria-label="Calendar view"
+            className="inline-flex items-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5"
+          >
+            {(["day", "week", "month"] as const).map((view) => (
+              <button
+                key={view}
+                type="button"
+                aria-pressed={activeView === view}
+                onClick={() => setViewModeOverride(view)}
+                className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+                  activeView === view
+                    ? "bg-[var(--accent)] text-[var(--accent-foreground)]"
+                    : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                {VIEW_LABELS[view]}
+              </button>
+            ))}
+          </div>
+
           <div className="inline-flex items-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
             <button
               type="button"
-              aria-label="Previous day"
-              onClick={() => setSelectedDateOverride(stepCalendarDate(selectedDate, -1))}
+              aria-label={prevLabel}
+              onClick={() => handleStepPeriod(-1)}
               className="px-2.5 py-1.5 text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-muted)] hover:text-[var(--text-primary)]"
             >
               <ChevronLeft className="h-4 w-4" />
@@ -120,8 +225,8 @@ export function CalendarPage() {
             </button>
             <button
               type="button"
-              aria-label="Next day"
-              onClick={() => setSelectedDateOverride(stepCalendarDate(selectedDate, 1))}
+              aria-label={nextLabel}
+              onClick={() => handleStepPeriod(1)}
               className="px-2.5 py-1.5 text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-muted)] hover:text-[var(--text-primary)]"
             >
               <ChevronRight className="h-4 w-4" />
@@ -169,19 +274,39 @@ export function CalendarPage() {
         </div>
       )}
 
-      {isEventsLoading || isTasksLoading ? (
+      {isEventsLoading || (activeView === "day" && isTasksLoading) ? (
         <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 text-sm text-[var(--text-secondary)]">
-          Loading day schedule…
+          Loading schedule…
         </div>
-      ) : (
+      ) : activeView === "day" ? (
         <CalendarDayView
           selectedDate={selectedDate}
           logicalToday={logicalToday}
           events={events}
           tasks={visibleTasks}
-          timezone={settings?.timezone ?? "UTC"}
-          timeFormat={settings?.timeFormat ?? "24h"}
+          timezone={timezone}
+          timeFormat={timeFormat}
           onActionError={setActionError}
+        />
+      ) : activeView === "week" ? (
+        <CalendarWeekView
+          selectedDate={selectedDate}
+          logicalToday={logicalToday}
+          weekStartsOn={weekStartsOn}
+          events={events}
+          timezone={timezone}
+          timeFormat={timeFormat}
+          onSelectDate={handleOpenDayView}
+        />
+      ) : (
+        <CalendarMonthView
+          selectedDate={selectedDate}
+          logicalToday={logicalToday}
+          weekStartsOn={weekStartsOn}
+          events={events}
+          timezone={timezone}
+          timeFormat={timeFormat}
+          onSelectDate={handleOpenDayView}
         />
       )}
 
