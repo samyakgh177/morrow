@@ -707,6 +707,24 @@ pub struct HabitWithProgress {
     pub progress: HabitProgress,
 }
 
+/// Active habit summary for a specific logical date (used by Today Habit Checklist).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct DailyHabitSummary {
+    pub habit: Habit,
+    pub date: String,
+    pub is_scheduled: bool,
+    pub is_rest_day: bool,
+    pub log_status: Option<HabitLogStatus>,
+    pub logs: Vec<HabitLog>,
+    pub numeric_total: f64,
+    pub duration_total_seconds: i32,
+    pub today_qualified: bool,
+    pub period_state: HabitPeriodState,
+    pub period_completed_count: i32,
+    pub period_target_count: i32,
+}
+
 fn to_recurrence_weekday(w: Weekday) -> RecurrenceWeekday {
     match w {
         Weekday::Mon => RecurrenceWeekday::Mon,
@@ -1150,6 +1168,56 @@ pub fn evaluate_habit_progress(
         best_streak,
         current_period,
         recent_periods,
+    })
+}
+
+/// Builds a Today Habit Checklist summary for an active habit on `target_date`.
+pub fn build_daily_habit_summary(
+    habit: &Habit,
+    all_active_logs: &[HabitLog],
+    target_date: NaiveDate,
+    week_starts_on: WeekStart,
+) -> AppResult<DailyHabitSummary> {
+    let start_date = NaiveDate::parse_from_str(&habit.start_date, "%Y-%m-%d")
+        .map_err(|_| AppError::Validation("Invalid habit start_date.".into()))?;
+    let date_str = target_date.format("%Y-%m-%d").to_string();
+
+    let is_scheduled = is_habit_scheduled_on(habit, target_date, start_date);
+    let is_rest_day = is_habit_rest_day(habit, target_date);
+
+    let day_logs: Vec<HabitLog> = all_active_logs
+        .iter()
+        .filter(|l| l.deleted_at.is_none() && l.habit_id == habit.id && l.log_date == date_str)
+        .cloned()
+        .collect();
+    let day_log_refs: Vec<&HabitLog> = day_logs.iter().collect();
+    let day_eval = evaluate_day_logs(habit, &day_log_refs);
+
+    let log_status = if day_eval.explicit_skipped {
+        Some(HabitLogStatus::Skipped)
+    } else if day_eval.explicit_rest {
+        Some(HabitLogStatus::Rest)
+    } else if day_logs.iter().any(|l| l.status == HabitLogStatus::Completed) {
+        Some(HabitLogStatus::Completed)
+    } else {
+        None
+    };
+
+    let progress = evaluate_habit_progress(habit, all_active_logs, target_date, week_starts_on)?;
+
+    Ok(DailyHabitSummary {
+        habit: habit.clone(),
+        date: date_str,
+        is_scheduled,
+        is_rest_day,
+        log_status,
+        logs: day_logs,
+        numeric_total: day_eval.numeric_total,
+        duration_total_seconds: day_eval.duration_total,
+        today_qualified: progress.current_period.today_qualified,
+        period_state: progress.current_period.state,
+        period_completed_count: progress.current_period.completed_count,
+        period_target_count: progress.current_period.target_count,
     })
 }
 

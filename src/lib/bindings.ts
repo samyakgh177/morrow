@@ -92,6 +92,7 @@ export const commands = {
 	restoreHabitLog: (id: string, expectedVersion: number, options?: InvokeOptions) => __TAURI_INVOKE<HabitLog_Serialize>("restore_habit_log", { id, expectedVersion }, options),
 	getHabitProgress: (habitId: string, options?: InvokeOptions) => __TAURI_INVOKE<HabitProgress_Serialize>("get_habit_progress", { habitId }, options),
 	listHabitsWithProgress: (filter: HabitFilter_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<HabitWithProgress_Serialize[]>("list_habits_with_progress", { filter }, options),
+	listHabitsForDate: (date: string, options?: InvokeOptions) => __TAURI_INVOKE<DailyHabitSummary_Serialize[]>("list_habits_for_date", { date }, options),
 };
 
 /** Events */
@@ -541,6 +542,41 @@ export type CreateTaskInput_Serialize = {
 	notes: string | null,
 	rolloverPolicy: RolloverPolicy | null,
 	sortOrder: number | null,
+};
+
+/**  Active habit summary for a specific logical date (used by Today Habit Checklist). */
+export type DailyHabitSummary = DailyHabitSummary_Serialize | DailyHabitSummary_Deserialize;
+
+/**  Active habit summary for a specific logical date (used by Today Habit Checklist). */
+export type DailyHabitSummary_Deserialize = {
+	habit: Habit_Deserialize,
+	date: string,
+	isScheduled: boolean,
+	isRestDay: boolean,
+	logStatus?: HabitLogStatus | null,
+	logs: HabitLog_Deserialize[],
+	numericTotal: number | null,
+	durationTotalSeconds: number,
+	todayQualified: boolean,
+	periodState: HabitPeriodState,
+	periodCompletedCount: number,
+	periodTargetCount: number,
+};
+
+/**  Active habit summary for a specific logical date (used by Today Habit Checklist). */
+export type DailyHabitSummary_Serialize = {
+	habit: Habit_Serialize,
+	date: string,
+	isScheduled: boolean,
+	isRestDay: boolean,
+	logStatus: HabitLogStatus | null,
+	logs: HabitLog_Serialize[],
+	numericTotal: number | null,
+	durationTotalSeconds: number,
+	todayQualified: boolean,
+	periodState: HabitPeriodState,
+	periodCompletedCount: number,
+	periodTargetCount: number,
 };
 
 /**  Emitted after every committed backend mutation so frontend queries invalidate cleanly. */

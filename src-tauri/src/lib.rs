@@ -17,7 +17,8 @@ use crate::commands::calendar::{
 use crate::commands::events::DataChanged;
 use crate::commands::habits::{
     archive_habit, create_habit, delete_habit, delete_habit_log, get_habit, get_habit_progress,
-    list_habit_activity, list_habit_logs, list_habits, list_habits_with_progress, log_habit,
+    list_habit_activity, list_habit_logs, list_habits, list_habits_for_date,
+    list_habits_with_progress, log_habit,
     pause_habit, restore_habit, restore_habit_log, resume_habit, update_habit, update_habit_log,
 };
 use crate::commands::inbox::{
@@ -138,6 +139,7 @@ fn specta_builder() -> Builder<tauri::Wry> {
             restore_habit_log,
             get_habit_progress,
             list_habits_with_progress,
+            list_habits_for_date,
         ])
         .events(collect_events![DataChanged])
 }

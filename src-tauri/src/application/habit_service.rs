@@ -1,13 +1,16 @@
 use std::sync::Arc;
 
+use chrono::NaiveDate;
+
 use crate::domain::activity::{ActivityEntityType, ActivityEvent};
 use crate::domain::calendar::validate_local_date;
 use crate::domain::clock::Clock;
 use crate::domain::error::{AppError, AppResult};
 use crate::domain::habit::{
-    CreateHabitInput, Habit, HabitFilter, HabitLog, HabitLogFilter, HabitLogStatus, HabitProgress,
-    HabitStatus, HabitTrackingType, HabitWithProgress, LogHabitInput, UpdateHabitInput,
-    UpdateHabitLogInput, evaluate_habit_progress,
+    CreateHabitInput, DailyHabitSummary, Habit, HabitFilter, HabitLog, HabitLogFilter,
+    HabitLogStatus, HabitProgress, HabitStatus, HabitTrackingType, HabitWithProgress,
+    LogHabitInput, UpdateHabitInput, UpdateHabitLogInput, build_daily_habit_summary,
+    evaluate_habit_progress,
 };
 use crate::domain::id::IdGenerator;
 use crate::infrastructure::db::Database;
@@ -399,6 +402,45 @@ impl HabitService {
                 let progress =
                     evaluate_habit_progress(&habit, &logs, logical_today, settings.week_starts_on)?;
                 out.push(HabitWithProgress { habit, progress });
+            }
+            Ok(out)
+        })
+    }
+
+    pub fn list_habits_for_date(&self, date: &str) -> AppResult<Vec<DailyHabitSummary>> {
+        let target_date = NaiveDate::parse_from_str(date, "%Y-%m-%d")
+            .map_err(|_| AppError::Validation("date must be in YYYY-MM-DD format.".into()))?;
+        let date_str = target_date.format("%Y-%m-%d").to_string();
+
+        self.db.read(|tx| {
+            let settings = settings_repo::get(tx)?;
+            let habits = habit_repo::list_habits(
+                tx,
+                &HabitFilter {
+                    status: Some(HabitStatus::Active),
+                    include_deleted: Some(false),
+                },
+            )?;
+            let mut out = Vec::new();
+            for habit in habits {
+                if habit.start_date > date_str
+                    || habit.end_date.as_deref().is_some_and(|e| e < date_str.as_str())
+                {
+                    continue;
+                }
+                let logs = habit_repo::list_habit_logs(
+                    tx,
+                    &HabitLogFilter {
+                        habit_id: habit.id.clone(),
+                        ..Default::default()
+                    },
+                )?;
+                out.push(build_daily_habit_summary(
+                    &habit,
+                    &logs,
+                    target_date,
+                    settings.week_starts_on,
+                )?);
             }
             Ok(out)
         })

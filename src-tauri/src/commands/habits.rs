@@ -8,8 +8,8 @@ use crate::commands::events::{DataChanged, DataDomain};
 use crate::domain::activity::ActivityEvent;
 use crate::domain::error::{AppError, ErrorPayload};
 use crate::domain::habit::{
-    CreateHabitInput, Habit, HabitFilter, HabitLog, HabitLogFilter, HabitProgress,
-    HabitWithProgress, LogHabitInput, UpdateHabitInput, UpdateHabitLogInput,
+    CreateHabitInput, DailyHabitSummary, Habit, HabitFilter, HabitLog, HabitLogFilter,
+    HabitProgress, HabitWithProgress, LogHabitInput, UpdateHabitInput, UpdateHabitLogInput,
 };
 
 fn emit_habits_changed(app: &AppHandle) {
@@ -269,6 +269,18 @@ pub async fn list_habits_with_progress(
 ) -> Result<Vec<HabitWithProgress>, ErrorPayload> {
     let service = Arc::clone(&state.habit_service);
     tauri::async_runtime::spawn_blocking(move || service.list_habits_with_progress(filter))
+        .await
+        .map_err(|_| AppError::DbError(None).to_payload())?
+        .map_err(|e| e.to_payload())
+}
+
+#[tauri::command]
+pub async fn list_habits_for_date(
+    state: State<'_, AppState>,
+    date: String,
+) -> Result<Vec<DailyHabitSummary>, ErrorPayload> {
+    let service = Arc::clone(&state.habit_service);
+    tauri::async_runtime::spawn_blocking(move || service.list_habits_for_date(&date))
         .await
         .map_err(|_| AppError::DbError(None).to_payload())?
         .map_err(|e| e.to_payload())

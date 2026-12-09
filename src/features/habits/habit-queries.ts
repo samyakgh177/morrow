@@ -24,6 +24,14 @@ export function useHabitsWithProgressQuery(filter: HabitFilter = {}) {
   });
 }
 
+export function useHabitsForDateQuery(date: string | undefined) {
+  return useQuery({
+    queryKey: queryKeys.habitsForDate(date ?? ""),
+    enabled: Boolean(date),
+    queryFn: () => commands.listHabitsForDate(date!),
+  });
+}
+
 export function useHabitProgressQuery(habitId: string | undefined) {
   return useQuery({
     queryKey: queryKeys.habitProgress(habitId ?? ""),

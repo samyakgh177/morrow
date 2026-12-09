@@ -608,3 +608,182 @@ fn habit_progress_respects_timezone_logical_day_week_start_and_log_mutations() {
     let dates: Vec<&str> = raw_logs.iter().map(|l| l.log_date.as_str()).collect();
     assert_eq!(dates, vec!["2026-12-09", "2026-12-07"]);
 }
+
+#[test]
+fn list_habits_for_date_filters_lifecycle_dates_aggregates_logs_and_respects_logical_date() {
+    use morrow_lib::domain::habit::HabitPeriodState;
+    use morrow_lib::domain::recurrence::RecurrenceWeekday;
+
+    let h = setup_harness(Utc.with_ymd_and_hms(2026, 12, 10, 10, 0, 0).unwrap());
+
+    // 1. Active boolean habit due on Dec 10 (Thursday)
+    let bool_active = h
+        .habits
+        .create_habit(CreateHabitInput {
+            name: "Read".into(),
+            tracking_type: Some(HabitTrackingType::Boolean),
+            frequency: HabitFrequency::Daily,
+            start_date: "2026-12-01".into(),
+            ..Default::default()
+        })
+        .unwrap();
+    h.habits
+        .log_habit(LogHabitInput {
+            habit_id: bool_active.id.clone(),
+            log_date: "2026-12-10".into(),
+            status: HabitLogStatus::Completed,
+            numeric_value: None,
+            duration_seconds: None,
+            note: None,
+        })
+        .unwrap();
+
+    // 2. Active numeric habit with multiple completed entries on Dec 10
+    let num_active = h
+        .habits
+        .create_habit(CreateHabitInput {
+            name: "Water".into(),
+            tracking_type: Some(HabitTrackingType::Numeric),
+            frequency: HabitFrequency::Daily,
+            target_value: Some(2.0),
+            min_threshold: Some(1.5),
+            unit: Some("L".into()),
+            start_date: "2026-12-10".into(),
+            ..Default::default()
+        })
+        .unwrap();
+    h.habits
+        .log_habit(LogHabitInput {
+            habit_id: num_active.id.clone(),
+            log_date: "2026-12-10".into(),
+            status: HabitLogStatus::Completed,
+            numeric_value: Some(0.5),
+            duration_seconds: None,
+            note: None,
+        })
+        .unwrap();
+    h.habits
+        .log_habit(LogHabitInput {
+            habit_id: num_active.id.clone(),
+            log_date: "2026-12-10".into(),
+            status: HabitLogStatus::Completed,
+            numeric_value: Some(1.0),
+            duration_seconds: None,
+            note: None,
+        })
+        .unwrap();
+
+    // 3. Active duration habit on configured rest day (Thursday)
+    let dur_rest = h
+        .habits
+        .create_habit(CreateHabitInput {
+            name: "Run".into(),
+            tracking_type: Some(HabitTrackingType::Duration),
+            frequency: HabitFrequency::Daily,
+            rest_days: Some(vec![RecurrenceWeekday::Thu]),
+            start_date: "2026-12-01".into(),
+            ..Default::default()
+        })
+        .unwrap();
+
+    // 4. Active habit unscheduled on Thursday (only Mon/Wed)
+    let unscheduled = h
+        .habits
+        .create_habit(CreateHabitInput {
+            name: "Weights".into(),
+            tracking_type: Some(HabitTrackingType::Boolean),
+            frequency: HabitFrequency::Daily,
+            weekdays: Some(vec![RecurrenceWeekday::Mon, RecurrenceWeekday::Wed]),
+            start_date: "2026-12-01".into(),
+            ..Default::default()
+        })
+        .unwrap();
+
+    // Excluded: paused, archived, deleted, future-starting, ended
+    let paused = h
+        .habits
+        .create_habit(CreateHabitInput {
+            name: "Paused".into(),
+            frequency: HabitFrequency::Daily,
+            start_date: "2026-12-01".into(),
+            ..Default::default()
+        })
+        .unwrap();
+    h.habits.pause_habit(&paused.id, paused.version).unwrap();
+
+    let archived = h
+        .habits
+        .create_habit(CreateHabitInput {
+            name: "Archived".into(),
+            frequency: HabitFrequency::Daily,
+            start_date: "2026-12-01".into(),
+            ..Default::default()
+        })
+        .unwrap();
+    h.habits.archive_habit(&archived.id, archived.version).unwrap();
+
+    let deleted = h
+        .habits
+        .create_habit(CreateHabitInput {
+            name: "Deleted".into(),
+            frequency: HabitFrequency::Daily,
+            start_date: "2026-12-01".into(),
+            ..Default::default()
+        })
+        .unwrap();
+    h.habits.delete_habit(&deleted.id, deleted.version).unwrap();
+
+    let _future = h
+        .habits
+        .create_habit(CreateHabitInput {
+            name: "Future".into(),
+            frequency: HabitFrequency::Daily,
+            start_date: "2026-12-11".into(),
+            ..Default::default()
+        })
+        .unwrap();
+
+    let _ended = h
+        .habits
+        .create_habit(CreateHabitInput {
+            name: "Ended".into(),
+            frequency: HabitFrequency::Daily,
+            start_date: "2026-12-01".into(),
+            end_date: Some("2026-12-09".into()),
+            ..Default::default()
+        })
+        .unwrap();
+
+    let summaries = h.habits.list_habits_for_date("2026-12-10").unwrap();
+    let names: Vec<&str> = summaries.iter().map(|s| s.habit.name.as_str()).collect();
+    assert_eq!(names, vec!["Read", "Water", "Run", "Weights"]);
+
+    let read_sum = &summaries[0];
+    assert_eq!(read_sum.date, "2026-12-10");
+    assert_eq!(read_sum.log_status, Some(HabitLogStatus::Completed));
+    assert_eq!(read_sum.logs.len(), 1);
+    assert!(read_sum.today_qualified);
+    assert_eq!(read_sum.period_state, HabitPeriodState::Completed);
+
+    let water_sum = &summaries[1];
+    assert!((water_sum.numeric_total - 1.5).abs() < 1e-9);
+    assert_eq!(water_sum.logs.len(), 2);
+    assert!(water_sum.today_qualified);
+
+    let run_sum = &summaries[2];
+    assert_eq!(run_sum.habit.id, dur_rest.id);
+    assert!(run_sum.is_rest_day);
+    assert_eq!(run_sum.period_state, HabitPeriodState::Rest);
+
+    let weights_sum = &summaries[3];
+    assert_eq!(weights_sum.habit.id, unscheduled.id);
+    assert!(!weights_sum.is_scheduled);
+    assert_eq!(weights_sum.period_state, HabitPeriodState::Rest);
+
+    // Querying an earlier logical date (2026-12-09) uses the supplied date consistently
+    let dec9 = h.habits.list_habits_for_date("2026-12-09").unwrap();
+    let dec9_names: Vec<&str> = dec9.iter().map(|s| s.habit.name.as_str()).collect();
+    assert_eq!(dec9_names, vec!["Read", "Run", "Weights", "Ended"]);
+    assert_eq!(dec9[0].log_status, None);
+    assert!(!dec9[0].today_qualified);
+}

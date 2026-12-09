@@ -5,6 +5,7 @@ import { commands, type TaskExecution } from "../../lib/bindings";
 import { getErrorMessage } from "../../lib/errors";
 import { queryKeys } from "../../lib/query-keys";
 import { PendingMissedPanel } from "../recurrence/PendingMissedPanel";
+import { TodayHabitsSection } from "../habits/TodayHabitsSection";
 import { usePendingMissedPromptsQuery } from "../recurrence/recurrence-queries";
 import { useManualRolloverTrigger } from "../rollover/useRolloverLifecycle";
 import { PendingRolloverPanel } from "../tasks/PendingRolloverPanel";
@@ -167,14 +168,18 @@ export function TodayPage() {
       />
 
       {visibleToday.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-[var(--border-subtle)] bg-[var(--bg-surface)] p-8 text-center">
-          <p className="text-sm font-medium">Your Today list is clear.</p>
-          <p className="mt-1 text-xs text-[var(--text-secondary)]">
-            Add a manual task above, or check Upcoming to schedule work from your backlog.
-          </p>
+        <div className="space-y-6">
+          <div className="rounded-xl border border-dashed border-[var(--border-subtle)] bg-[var(--bg-surface)] p-8 text-center">
+            <p className="text-sm font-medium">Your Today list is clear.</p>
+            <p className="mt-1 text-xs text-[var(--text-secondary)]">
+              Add a manual task above, or check Upcoming to schedule work from your backlog.
+            </p>
+          </div>
+          <TodayHabitsSection logicalToday={logicalToday} />
         </div>
       ) : todayLayout === "grouped_by_plan" ? (
         <div className="space-y-6">
+          <TodayHabitsSection logicalToday={logicalToday} />
           {planGroups.length > 0 && (
             <section aria-label="Plan tasks" className="space-y-3">
               <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
@@ -221,6 +226,7 @@ export function TodayPage() {
         </div>
       ) : (
         <div className="space-y-6">
+          <TodayHabitsSection logicalToday={logicalToday} />
           {timedManualTasks.length > 0 && (
             <section aria-label="Scheduled timeline" className="space-y-2">
               <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
