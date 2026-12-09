@@ -3,6 +3,8 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AppProviders } from "../../app/providers/AppProviders";
+import { queryKeys } from "../../lib/query-keys";
+import { resetRolloverLifecycleForTests } from "../rollover/useRolloverLifecycle";
 import { UpcomingPage } from "./UpcomingPage";
 import { commands, type AppSettings, type TaskExecution_Serialize } from "../../lib/bindings";
 
@@ -78,6 +80,7 @@ vi.mock("../../lib/bindings", () => ({
     updateTask: vi.fn(),
     deleteTask: vi.fn(),
     runRollover: vi.fn(),
+    evaluateRecurrence: vi.fn(),
   },
   events: {
     dataChanged: {
@@ -89,8 +92,23 @@ vi.mock("../../lib/bindings", () => ({
 describe("UpcomingPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    resetRolloverLifecycleForTests();
     vi.mocked(commands.getSettings).mockResolvedValue(baseSettings);
     vi.mocked(commands.getLogicalToday).mockResolvedValue("2026-05-10");
+    vi.mocked(commands.runRollover).mockResolvedValue({
+      logicalToday: "2026-05-10",
+      autoRolloverEnabled: true,
+      carriedOver: [],
+      pendingAsks: [],
+    });
+    vi.mocked(commands.evaluateRecurrence).mockResolvedValue({
+      generatedCount: 0,
+      autoMissedCount: 0,
+      autoSkippedCount: 0,
+      catchupRemaining: false,
+      pendingMissedPrompts: [],
+      stoppedActiveTimer: false,
+    });
   });
 
   it("groups future tasks chronologically and renders unscheduled backlog separately", async () => {
@@ -151,5 +169,87 @@ describe("UpcomingPage", () => {
         scheduledDate: "2026-05-10",
       });
     });
+  });
+
+  it("triggers shared coalesced lifecycle on mount and refreshes Upcoming when occurrences are generated", async () => {
+    const generatedOcc = makeTask({
+      id: "occ-future-1",
+      source: "recurring",
+      title: "Future Recurring Standup",
+      scheduledDate: "2026-05-14",
+      originalDate: "2026-05-14",
+      rolloverPolicy: "never",
+      recurringTaskId: "rt-1",
+    });
+
+    vi.mocked(commands.listTasks)
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([generatedOcc]);
+    vi.mocked(commands.evaluateRecurrence).mockResolvedValue({
+      generatedCount: 1,
+      autoMissedCount: 0,
+      autoSkippedCount: 0,
+      catchupRemaining: false,
+      pendingMissedPrompts: [],
+      stoppedActiveTimer: false,
+    });
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const invalidateSpy = vi.spyOn(client, "invalidateQueries");
+
+    render(
+      <AppProviders queryClient={client} enableRolloverLifecycle={false}>
+        <UpcomingPage />
+      </AppProviders>,
+    );
+
+    await waitFor(() => {
+      expect(commands.runRollover).toHaveBeenCalledTimes(1);
+      expect(commands.evaluateRecurrence).toHaveBeenCalledTimes(1);
+    });
+
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: [...queryKeys.tasks] });
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: [...queryKeys.recurrence] });
+    expect(invalidateSpy).not.toHaveBeenCalledWith({ queryKey: [...queryKeys.timer] });
+
+    expect(await screen.findByText("Future Recurring Standup")).toBeInTheDocument();
+  });
+
+  it("does not invalidate tasks when no changes occurred and allows retry after lifecycle failure", async () => {
+    const user = userEvent.setup();
+    vi.mocked(commands.listTasks).mockResolvedValue([]);
+    vi.mocked(commands.evaluateRecurrence)
+      .mockRejectedValueOnce(new Error("Recurrence engine temporary error"))
+      .mockResolvedValueOnce({
+        generatedCount: 0,
+        autoMissedCount: 0,
+        autoSkippedCount: 0,
+        catchupRemaining: false,
+        pendingMissedPrompts: [],
+        stoppedActiveTimer: false,
+      });
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const invalidateSpy = vi.spyOn(client, "invalidateQueries");
+
+    render(
+      <AppProviders queryClient={client} enableRolloverLifecycle={false}>
+        <UpcomingPage />
+      </AppProviders>,
+    );
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Recurrence engine temporary error",
+    );
+
+    await user.click(screen.getByRole("button", { name: "Refresh" }));
+
+    await waitFor(() => {
+      expect(commands.evaluateRecurrence).toHaveBeenCalledTimes(2);
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    });
+    expect(invalidateSpy).not.toHaveBeenCalledWith({ queryKey: [...queryKeys.tasks] });
   });
 });

@@ -1,8 +1,10 @@
+import { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { CalendarClock, Inbox } from "lucide-react";
+import { CalendarClock, Inbox, RefreshCw } from "lucide-react";
 import { commands, type TaskExecution } from "../../lib/bindings";
 import { getErrorMessage } from "../../lib/errors";
 import { queryKeys } from "../../lib/query-keys";
+import { useManualRolloverTrigger } from "../rollover/useRolloverLifecycle";
 import { TaskCreateForm } from "../tasks/TaskCreateForm";
 import { TaskRow } from "../tasks/TaskRow";
 import { useLogicalTodayQuery, useTasksQuery } from "../tasks/task-queries";
@@ -24,6 +26,16 @@ function groupByDate(tasks: TaskExecution[]): Array<{ date: string; tasks: TaskE
 }
 
 export function UpcomingPage() {
+  const {
+    runRollover,
+    isRunning: isLifecycleRunning,
+    error: lifecycleError,
+  } = useManualRolloverTrigger();
+
+  useEffect(() => {
+    void runRollover(false).catch(() => {});
+  }, [runRollover]);
+
   const { data: settings } = useQuery({
     queryKey: queryKeys.settings,
     queryFn: () => commands.getSettings(),
@@ -81,15 +93,36 @@ export function UpcomingPage() {
 
   return (
     <section className="mx-auto max-w-3xl space-y-8">
-      <header>
-        <div className="flex items-center gap-2">
-          <CalendarClock className="h-5 w-5 text-[var(--accent)]" />
-          <h1 className="text-2xl font-semibold tracking-tight">Upcoming</h1>
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <div className="flex items-center gap-2">
+            <CalendarClock className="h-5 w-5 text-[var(--accent)]" />
+            <h1 className="text-2xl font-semibold tracking-tight">Upcoming</h1>
+          </div>
+          <p className="mt-1 text-sm text-[var(--text-secondary)]">
+            Future scheduled work after {logicalToday} and your unscheduled manual task backlog.
+          </p>
         </div>
-        <p className="mt-1 text-sm text-[var(--text-secondary)]">
-          Future scheduled work after {logicalToday} and your unscheduled manual task backlog.
-        </p>
+
+        <button
+          type="button"
+          disabled={isLifecycleRunning}
+          onClick={() => void runRollover(true).catch(() => {})}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-muted)] hover:text-[var(--text-primary)] disabled:opacity-50"
+        >
+          <RefreshCw className={`h-3.5 w-3.5 ${isLifecycleRunning ? "animate-spin" : ""}`} />
+          {isLifecycleRunning ? "Refreshing…" : "Refresh"}
+        </button>
       </header>
+
+      {lifecycleError && (
+        <div
+          role="alert"
+          className="rounded-xl border border-red-400/50 bg-red-500/10 px-4 py-3 text-xs text-red-700 dark:text-red-300"
+        >
+          {lifecycleError}
+        </div>
+      )}
 
       <TaskCreateForm
         defaultScheduledDate=""

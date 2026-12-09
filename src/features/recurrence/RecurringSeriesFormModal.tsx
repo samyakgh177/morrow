@@ -94,7 +94,7 @@ export function RecurringSeriesFormModal() {
       setIntervalValue("1");
       setWeekdays([]);
       setMonthMode("day");
-      setMonthDay("1");
+      setMonthDay("");
       setTimezone(settings?.timezone ?? "UTC");
       setStartDate(logicalToday ?? "2026-12-09");
       setEndDate("");
@@ -113,7 +113,7 @@ export function RecurringSeriesFormModal() {
       setIntervalValue(String(rule.intervalValue));
       setWeekdays(rule.weekdays);
       setMonthMode(rule.monthLastDay ? "last_day" : "day");
-      setMonthDay(rule.monthDay !== null ? String(rule.monthDay) : "1");
+      setMonthDay(rule.monthDay !== null ? String(rule.monthDay) : "");
       setTimezone(rule.timezone);
       setStartDate(rule.startDate);
       setEndDate(rule.endDate ?? "");
@@ -150,10 +150,18 @@ export function RecurringSeriesFormModal() {
       setFormError("Interval must be at least 1.");
       return;
     }
+    const trimmedMonthDay = monthDay.trim();
     const parsedMonthDay =
-      frequency === "monthly" && monthMode === "day"
-        ? Number.parseInt(monthDay, 10)
+      frequency === "monthly" && monthMode === "day" && trimmedMonthDay !== ""
+        ? Number.parseInt(trimmedMonthDay, 10)
         : null;
+    if (
+      parsedMonthDay !== null &&
+      (!Number.isFinite(parsedMonthDay) || parsedMonthDay < 1 || parsedMonthDay > 31)
+    ) {
+      setFormError("Day of month must be between 1 and 31.");
+      return;
+    }
     const parsedMaxOcc = maxOccurrences.trim()
       ? Number.parseInt(maxOccurrences.trim(), 10)
       : null;
@@ -381,6 +389,7 @@ export function RecurringSeriesFormModal() {
                     type="number"
                     min={1}
                     max={31}
+                    placeholder="Same as start date"
                     value={monthDay}
                     onChange={(e) => setMonthDay(e.target.value)}
                     className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1.5 text-xs"

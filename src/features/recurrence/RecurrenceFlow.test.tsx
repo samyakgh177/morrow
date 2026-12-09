@@ -18,6 +18,7 @@ import {
 import { TaskRow } from "../tasks/TaskRow";
 import { PendingMissedPanel } from "./PendingMissedPanel";
 import { RecurringPage } from "./RecurringPage";
+import { RecurringSeriesFormModal } from "./RecurringSeriesFormModal";
 
 const mockCommands = vi.hoisted(() => ({
   getSettings: vi.fn(),
@@ -423,5 +424,119 @@ describe("Gate 4B Recurring Tasks UI", () => {
     expect(useUiStore.getState().quickCaptureOpen).toBe(false);
     fireEvent.keyDown(window, { key: "k", metaKey: true });
     expect(useUiStore.getState().quickCaptureOpen).toBe(false);
+  });
+
+  it("preserves unset monthly monthDay (null) on edit, submits explicit monthDay, and supports monthLastDay", async () => {
+    const baseSeries = makeSeries();
+    const monthlySeries: RecurringSeriesView_Serialize = {
+      ...baseSeries,
+      definition: {
+        ...baseSeries.definition,
+        id: "rt-monthly",
+        title: "Monthly Check-in",
+      },
+      rule: {
+        ...baseSeries.rule,
+        id: "rr-monthly",
+        recurringTaskId: "rt-monthly",
+        frequency: "monthly",
+        monthDay: null,
+        monthLastDay: false,
+        startDate: "2026-12-15",
+      },
+    };
+
+    mockCommands.getRecurringSeries.mockResolvedValue(monthlySeries);
+    mockCommands.updateRecurringSeries.mockResolvedValue({
+      series: monthlySeries,
+      stoppedActiveTimer: false,
+    });
+
+    const client = makeClient();
+    render(
+      <QueryClientProvider client={client}>
+        <RecurringSeriesFormModal />
+      </QueryClientProvider>,
+    );
+
+    act(() => {
+      useUiStore.getState().openRecurringModal({
+        mode: "edit",
+        recurringTaskId: "rt-monthly",
+        scope: "entire_series_future_only",
+      });
+    });
+
+    const titleInput = await screen.findByLabelText("Title");
+    await waitFor(() => {
+      expect(titleInput).toHaveValue("Monthly Check-in");
+    });
+
+    const dayInput = screen.getByLabelText("Day (1–31)") as HTMLInputElement;
+    expect(dayInput.value).toBe("");
+
+    // 1. Title-only edit preserves monthDay: null
+    fireEvent.change(titleInput, { target: { value: "Monthly Check-in Updated" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
+
+    await waitFor(() => {
+      expect(mockCommands.updateRecurringSeries).toHaveBeenCalledWith(
+        expect.objectContaining({
+          recurringTaskId: "rt-monthly",
+          title: "Monthly Check-in Updated",
+          frequency: "monthly",
+          monthDay: null,
+          monthLastDay: false,
+        }),
+      );
+    });
+
+    // 2. Explicit monthDay is submitted when entered
+    act(() => {
+      useUiStore.getState().openRecurringModal({
+        mode: "edit",
+        recurringTaskId: "rt-monthly",
+        scope: "entire_series_future_only",
+      });
+    });
+    const dayInput2 = (await screen.findByLabelText("Day (1–31)")) as HTMLInputElement;
+    await waitFor(() => {
+      expect(screen.getByLabelText("Title")).toHaveValue("Monthly Check-in");
+    });
+    fireEvent.change(dayInput2, { target: { value: "20" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
+
+    await waitFor(() => {
+      expect(mockCommands.updateRecurringSeries).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          monthDay: 20,
+          monthLastDay: false,
+        }),
+      );
+    });
+
+    // 3. Last day of month option submits monthLastDay: true and monthDay: null
+    act(() => {
+      useUiStore.getState().openRecurringModal({
+        mode: "edit",
+        recurringTaskId: "rt-monthly",
+        scope: "entire_series_future_only",
+      });
+    });
+    const modeSelect = await screen.findByLabelText("Monthly day mode");
+    await waitFor(() => {
+      expect(screen.getByLabelText("Title")).toHaveValue("Monthly Check-in");
+    });
+    fireEvent.change(modeSelect, { target: { value: "last_day" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
+
+    await waitFor(() => {
+      expect(mockCommands.updateRecurringSeries).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          monthDay: null,
+          monthLastDay: true,
+        }),
+      );
+    });
   });
 });
