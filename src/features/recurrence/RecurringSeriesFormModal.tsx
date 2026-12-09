@@ -11,6 +11,7 @@ import {
 import { getErrorMessage } from "../../lib/errors";
 import { queryKeys } from "../../lib/query-keys";
 import { useUiStore } from "../../stores/ui-store";
+import { RelationshipPickers } from "../organization/RelationshipPickers";
 import { useModalFocusTrap } from "../timer/useModalFocusTrap";
 import {
   useCreateRecurringTaskMutation,
@@ -63,6 +64,9 @@ export function RecurringSeriesFormModal() {
   const [plannedStart, setPlannedStart] = useState("");
   const [plannedEnd, setPlannedEnd] = useState("");
   const [estimatedMinutes, setEstimatedMinutes] = useState("");
+  const [areaId, setAreaId] = useState<string | null>(null);
+  const [projectId, setProjectId] = useState<string | null>(null);
+  const [goalId, setGoalId] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
 
   const dialogRef = useRef<HTMLDivElement | null>(null);
@@ -102,6 +106,9 @@ export function RecurringSeriesFormModal() {
       setPlannedStart("");
       setPlannedEnd("");
       setEstimatedMinutes("");
+      setAreaId(null);
+      setProjectId(null);
+      setGoalId(null);
       setFormError(null);
     } else if (existingSeries) {
       const { definition, rule } = existingSeries;
@@ -123,6 +130,9 @@ export function RecurringSeriesFormModal() {
       setEstimatedMinutes(
         definition.estimatedMinutes !== null ? String(definition.estimatedMinutes) : "",
       );
+      setAreaId(definition.areaId ?? null);
+      setProjectId(definition.projectId ?? null);
+      setGoalId(definition.goalId ?? null);
       setFormError(null);
     }
   }, [modal, existingSeries, settings, logicalToday]);
@@ -179,9 +189,9 @@ export function RecurringSeriesFormModal() {
           plannedEnd: plannedEnd.trim() || null,
           estimatedMinutes: parsedEstimate,
           notes: null,
-          areaId: null,
-          projectId: null,
-          goalId: null,
+          areaId,
+          projectId,
+          goalId,
           missedPolicy,
           frequency,
           intervalValue: parsedInterval,
@@ -204,6 +214,9 @@ export function RecurringSeriesFormModal() {
           plannedStart: plannedStart.trim() || null,
           plannedEnd: plannedEnd.trim() || null,
           estimatedMinutes: parsedEstimate,
+          areaId,
+          projectId,
+          goalId,
           missedPolicy,
           frequency,
           intervalValue: parsedInterval,
@@ -476,6 +489,17 @@ export function RecurringSeriesFormModal() {
               />
             </label>
           </div>
+
+          <RelationshipPickers
+            compact
+            idPrefix="recurring-series"
+            areaId={areaId}
+            projectId={projectId}
+            goalId={goalId}
+            onAreaChange={setAreaId}
+            onProjectChange={setProjectId}
+            onGoalChange={setGoalId}
+          />
 
           {formError && (
             <p

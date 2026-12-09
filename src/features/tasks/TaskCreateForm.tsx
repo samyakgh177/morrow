@@ -1,10 +1,11 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Plus } from "lucide-react";
 import { z } from "zod";
 import type { Priority, RolloverPolicy } from "../../lib/bindings";
 import { getErrorMessage } from "../../lib/errors";
+import { RelationshipPickers } from "../organization/RelationshipPickers";
 import { useCreateTaskMutation } from "./task-queries";
 
 const taskCreateSchema = z.object({
@@ -38,6 +39,9 @@ export function TaskCreateForm({
   placeholder = "Add a manual task…",
 }: TaskCreateFormProps) {
   const createTask = useCreateTaskMutation();
+  const [areaId, setAreaId] = useState<string | null>(null);
+  const [projectId, setProjectId] = useState<string | null>(null);
+  const [goalId, setGoalId] = useState<string | null>(null);
 
   const {
     register,
@@ -80,8 +84,14 @@ export function TaskCreateForm({
         plannedEnd: trimmedEnd.length > 0 ? trimmedEnd : null,
         priority: values.priority,
         rolloverPolicy: values.rolloverPolicy,
+        areaId,
+        projectId,
+        goalId,
       });
 
+      setAreaId(null);
+      setProjectId(null);
+      setGoalId(null);
       reset({
         title: "",
         scheduledDate: defaultScheduledDate,
@@ -178,6 +188,17 @@ export function TaskCreateForm({
           </select>
         </label>
       </div>
+
+      <RelationshipPickers
+        compact
+        idPrefix="task-create"
+        areaId={areaId}
+        projectId={projectId}
+        goalId={goalId}
+        onAreaChange={setAreaId}
+        onProjectChange={setProjectId}
+        onGoalChange={setGoalId}
+      />
 
       {(errors.title || errors.plannedStart || errors.plannedEnd || createTask.error) && (
         <p role="alert" className="text-xs text-red-600 dark:text-red-400">

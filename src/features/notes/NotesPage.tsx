@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import type { Note, NoteStatus } from "../../lib/bindings";
 import { getErrorMessage } from "../../lib/errors";
+import { RelationshipPickers } from "../organization/RelationshipPickers";
 import { ActivityHistoryPanel } from "../shared/ActivityHistoryPanel";
 import { MarkdownPreview } from "./MarkdownPreview";
 import {
@@ -52,11 +53,23 @@ export function NotesPage() {
   const [newTitle, setNewTitle] = useState("");
   const [newBody, setNewBody] = useState("");
   const [newPinned, setNewPinned] = useState(false);
+  const [newAreaId, setNewAreaId] = useState<string | null>(null);
+  const [newProjectId, setNewProjectId] = useState<string | null>(null);
+  const [newGoalId, setNewGoalId] = useState<string | null>(null);
 
   // Per-note unsaved drafts keyed by note ID so filter switches, refetches, and
   // metadata mutations never overwrite or cross-contaminate drafts.
   const [draftsById, setDraftsById] = useState<
-    Record<string, { title: string; body: string }>
+    Record<
+      string,
+      {
+        title: string;
+        body: string;
+        areaId: string | null;
+        projectId: string | null;
+        goalId: string | null;
+      }
+    >
   >({});
 
   const {
@@ -76,15 +89,42 @@ export function NotesPage() {
   const activeDraft = selectedNote ? draftsById[selectedNote.id] : undefined;
   const editTitle = activeDraft?.title ?? selectedNote?.title ?? "";
   const editBody = activeDraft?.body ?? selectedNote?.body ?? "";
+  const editAreaId =
+    activeDraft !== undefined ? activeDraft.areaId : (selectedNote?.areaId ?? null);
+  const editProjectId =
+    activeDraft !== undefined ? activeDraft.projectId : (selectedNote?.projectId ?? null);
+  const editGoalId =
+    activeDraft !== undefined ? activeDraft.goalId : (selectedNote?.goalId ?? null);
 
-  const updateDraft = (note: Note, patch: Partial<{ title: string; body: string }>) => {
+  const updateDraft = (
+    note: Note,
+    patch: Partial<{
+      title: string;
+      body: string;
+      areaId: string | null;
+      projectId: string | null;
+      goalId: string | null;
+    }>,
+  ) => {
     setDraftsById((prev) => {
       const existing = prev[note.id];
       const next = {
         title: patch.title ?? existing?.title ?? note.title,
         body: patch.body ?? existing?.body ?? note.body,
+        areaId: "areaId" in patch ? (patch.areaId ?? null) : (existing?.areaId ?? note.areaId ?? null),
+        projectId:
+          "projectId" in patch
+            ? (patch.projectId ?? null)
+            : (existing?.projectId ?? note.projectId ?? null),
+        goalId: "goalId" in patch ? (patch.goalId ?? null) : (existing?.goalId ?? note.goalId ?? null),
       };
-      if (next.title === note.title && next.body === note.body) {
+      if (
+        next.title === note.title &&
+        next.body === note.body &&
+        next.areaId === (note.areaId ?? null) &&
+        next.projectId === (note.projectId ?? null) &&
+        next.goalId === (note.goalId ?? null)
+      ) {
         if (!(note.id in prev)) return prev;
         const { [note.id]: _removed, ...rest } = prev;
         return rest;
@@ -124,10 +164,16 @@ export function NotesPage() {
         title: newTitle,
         body: newBody,
         isPinned: newPinned,
+        ...(newAreaId ? { areaId: newAreaId } : {}),
+        ...(newProjectId ? { projectId: newProjectId } : {}),
+        ...(newGoalId ? { goalId: newGoalId } : {}),
       });
       setNewTitle("");
       setNewBody("");
       setNewPinned(false);
+      setNewAreaId(null);
+      setNewProjectId(null);
+      setNewGoalId(null);
       setIsCreating(false);
       setSelectedId(created.id);
     } catch (err) {
@@ -144,6 +190,9 @@ export function NotesPage() {
     const submittedSnapshot = {
       title: editTitle,
       body: editBody,
+      areaId: editAreaId,
+      projectId: editProjectId,
+      goalId: editGoalId,
     };
 
     try {
@@ -151,6 +200,9 @@ export function NotesPage() {
         id: submittedId,
         title: submittedSnapshot.title,
         body: submittedSnapshot.body,
+        areaId: submittedSnapshot.areaId,
+        projectId: submittedSnapshot.projectId,
+        goalId: submittedSnapshot.goalId,
       });
       setDraftsById((prev) => {
         const current = prev[submittedId];
@@ -159,9 +211,16 @@ export function NotesPage() {
         }
         const matchesSubmitted =
           current.title === submittedSnapshot.title &&
-          current.body === submittedSnapshot.body;
+          current.body === submittedSnapshot.body &&
+          current.areaId === submittedSnapshot.areaId &&
+          current.projectId === submittedSnapshot.projectId &&
+          current.goalId === submittedSnapshot.goalId;
         const matchesSaved =
-          current.title === saved.title && current.body === saved.body;
+          current.title === saved.title &&
+          current.body === saved.body &&
+          current.areaId === (saved.areaId ?? null) &&
+          current.projectId === (saved.projectId ?? null) &&
+          current.goalId === (saved.goalId ?? null);
 
         if (!matchesSubmitted && !matchesSaved) {
           return prev;
@@ -244,6 +303,17 @@ export function NotesPage() {
             value={newBody}
             onChange={(e) => setNewBody(e.target.value)}
             className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 font-mono text-xs"
+          />
+
+          <RelationshipPickers
+            compact
+            idPrefix="note-create"
+            areaId={newAreaId}
+            projectId={newProjectId}
+            goalId={newGoalId}
+            onAreaChange={setNewAreaId}
+            onProjectChange={setNewProjectId}
+            onGoalChange={setNewGoalId}
           />
 
           <div className="flex justify-end gap-2">
@@ -549,6 +619,17 @@ export function NotesPage() {
                       className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 font-mono text-xs leading-relaxed"
                     />
                   </label>
+
+                  <RelationshipPickers
+                    compact
+                    idPrefix={`note-edit-${selectedNote.id}`}
+                    areaId={editAreaId}
+                    projectId={editProjectId}
+                    goalId={editGoalId}
+                    onAreaChange={(v) => updateDraft(selectedNote, { areaId: v })}
+                    onProjectChange={(v) => updateDraft(selectedNote, { projectId: v })}
+                    onGoalChange={(v) => updateDraft(selectedNote, { goalId: v })}
+                  />
 
                   <div className="flex justify-end">
                     <button

@@ -36,6 +36,10 @@ export const queryKeys = {
   milestonesForGoal: (goalId: string) => ["milestones", "goal", goalId] as const,
   projects: ["projects"] as const,
   projectDetail: (projectId: string) => ["projects", "detail", projectId] as const,
+  organizationActivityRoot: (entityType: string) =>
+    ["organizationActivity", entityType] as const,
+  organizationActivity: (entityType: string, entityId: string) =>
+    ["organizationActivity", entityType, entityId] as const,
 };
 
 export function queryRootsForDomain(domain: DataDomain): readonly (readonly string[])[] {
@@ -57,13 +61,17 @@ export function queryRootsForDomain(domain: DataDomain): readonly (readonly stri
     case "habits":
       return [queryKeys.habits];
     case "areas":
-      return [queryKeys.areas];
+      return [queryKeys.areas, queryKeys.organizationActivityRoot("area")];
     case "goals":
-      return [queryKeys.goals];
+      return [queryKeys.goals, queryKeys.organizationActivityRoot("goal")];
     case "milestones":
-      return [queryKeys.milestones, queryKeys.goals];
+      return [
+        queryKeys.milestones,
+        queryKeys.goals,
+        queryKeys.organizationActivityRoot("milestone"),
+      ];
     case "projects":
-      return [queryKeys.projects];
+      return [queryKeys.projects, queryKeys.organizationActivityRoot("project")];
     default:
       return [[domain]];
   }

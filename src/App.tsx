@@ -5,6 +5,9 @@ import { CalendarPage } from "./features/calendar/CalendarPage";
 import { HabitsPage } from "./features/habits/HabitsPage";
 import { InboxPage } from "./features/inbox/InboxPage";
 import { NotesPage } from "./features/notes/NotesPage";
+import { AreasPage } from "./features/organization/AreasPage";
+import { GoalsPage } from "./features/organization/GoalsPage";
+import { ProjectsPage } from "./features/organization/ProjectsPage";
 import { ModulePlaceholder } from "./features/placeholder/ModulePlaceholder";
 import { RecurringPage } from "./features/recurrence/RecurringPage";
 import { SettingsPage } from "./features/settings/SettingsPage";
@@ -32,6 +35,15 @@ function ActiveScreen() {
   }
   if (activeRoute === "inbox") {
     return <InboxPage />;
+  }
+  if (activeRoute === "goals") {
+    return <GoalsPage />;
+  }
+  if (activeRoute === "projects") {
+    return <ProjectsPage />;
+  }
+  if (activeRoute === "areas") {
+    return <AreasPage />;
   }
   if (activeRoute === "notes") {
     return <NotesPage />;

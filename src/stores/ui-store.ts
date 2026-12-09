@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import type { NavRouteId } from "../app/navigation/nav-items";
-import type { Habit, TaskExecution } from "../lib/bindings";
+import type { Area, Goal, Habit, Project, TaskExecution } from "../lib/bindings";
 
 export interface PendingTimerSwitchTarget {
   taskId: string;
@@ -28,6 +28,18 @@ export type HabitLogModalState = {
   defaultDate: string;
 };
 
+export type AreaModalState =
+  | { mode: "create" }
+  | { mode: "edit"; area: Area };
+
+export type GoalModalState =
+  | { mode: "create"; defaultAreaId?: string | null }
+  | { mode: "edit"; goal: Goal };
+
+export type ProjectModalState =
+  | { mode: "create"; defaultAreaId?: string | null }
+  | { mode: "edit"; project: Project };
+
 interface UiState {
   activeRoute: NavRouteId;
   sidebarCollapsed: boolean;
@@ -41,6 +53,12 @@ interface UiState {
   habitModal: HabitModalState | null;
   habitLogModal: HabitLogModalState | null;
   habitDetailId: string | null;
+  areaModal: AreaModalState | null;
+  areaDetailId: string | null;
+  goalModal: GoalModalState | null;
+  goalDetailId: string | null;
+  projectModal: ProjectModalState | null;
+  projectDetailId: string | null;
   rolloverRunning: boolean;
   rolloverError: string | null;
   setActiveRoute: (route: NavRouteId) => void;
@@ -65,6 +83,18 @@ interface UiState {
   closeHabitLogModal: () => void;
   openHabitDetail: (habitId: string) => void;
   closeHabitDetail: () => void;
+  openAreaModal: (modal: AreaModalState) => void;
+  closeAreaModal: () => void;
+  openAreaDetail: (areaId: string) => void;
+  closeAreaDetail: () => void;
+  openGoalModal: (modal: GoalModalState) => void;
+  closeGoalModal: () => void;
+  openGoalDetail: (goalId: string) => void;
+  closeGoalDetail: () => void;
+  openProjectModal: (modal: ProjectModalState) => void;
+  closeProjectModal: () => void;
+  openProjectDetail: (projectId: string) => void;
+  closeProjectDetail: () => void;
   setRolloverStatus: (status: { isRunning: boolean; error: string | null }) => void;
 }
 
@@ -80,7 +110,13 @@ function hasOtherModalOpen(
     | "calendarTaskModal"
     | "habitModal"
     | "habitLogModal"
-    | "habitDetail",
+    | "habitDetail"
+    | "areaModal"
+    | "areaDetail"
+    | "goalModal"
+    | "goalDetail"
+    | "projectModal"
+    | "projectDetail",
 ): boolean {
   return (
     (except !== "quickCapture" && state.quickCaptureOpen) ||
@@ -92,7 +128,13 @@ function hasOtherModalOpen(
     (except !== "calendarTaskModal" && state.calendarTaskModal !== null) ||
     (except !== "habitModal" && state.habitModal !== null) ||
     (except !== "habitLogModal" && state.habitLogModal !== null) ||
-    (except !== "habitDetail" && state.habitDetailId !== null)
+    (except !== "habitDetail" && state.habitDetailId !== null) ||
+    (except !== "areaModal" && state.areaModal !== null) ||
+    (except !== "areaDetail" && state.areaDetailId !== null) ||
+    (except !== "goalModal" && state.goalModal !== null) ||
+    (except !== "goalDetail" && state.goalDetailId !== null) ||
+    (except !== "projectModal" && state.projectModal !== null) ||
+    (except !== "projectDetail" && state.projectDetailId !== null)
   );
 }
 
@@ -113,6 +155,12 @@ export const useUiStore = create<UiState>((set) => ({
   habitModal: null,
   habitLogModal: null,
   habitDetailId: null,
+  areaModal: null,
+  areaDetailId: null,
+  goalModal: null,
+  goalDetailId: null,
+  projectModal: null,
+  projectDetailId: null,
   rolloverRunning: false,
   rolloverError: null,
   setActiveRoute: (activeRoute) => set({ activeRoute }),
@@ -197,6 +245,54 @@ export const useUiStore = create<UiState>((set) => ({
       return { habitDetailId: habitId };
     }),
   closeHabitDetail: () => set({ habitDetailId: null }),
+  openAreaModal: (modal) =>
+    set((state) => {
+      if (hasOtherModalOpen(state, "areaModal")) {
+        return state;
+      }
+      return { areaModal: modal };
+    }),
+  closeAreaModal: () => set({ areaModal: null }),
+  openAreaDetail: (areaId) =>
+    set((state) => {
+      if (hasOtherModalOpen(state, "areaDetail")) {
+        return state;
+      }
+      return { areaDetailId: areaId };
+    }),
+  closeAreaDetail: () => set({ areaDetailId: null }),
+  openGoalModal: (modal) =>
+    set((state) => {
+      if (hasOtherModalOpen(state, "goalModal")) {
+        return state;
+      }
+      return { goalModal: modal };
+    }),
+  closeGoalModal: () => set({ goalModal: null }),
+  openGoalDetail: (goalId) =>
+    set((state) => {
+      if (hasOtherModalOpen(state, "goalDetail")) {
+        return state;
+      }
+      return { goalDetailId: goalId };
+    }),
+  closeGoalDetail: () => set({ goalDetailId: null }),
+  openProjectModal: (modal) =>
+    set((state) => {
+      if (hasOtherModalOpen(state, "projectModal")) {
+        return state;
+      }
+      return { projectModal: modal };
+    }),
+  closeProjectModal: () => set({ projectModal: null }),
+  openProjectDetail: (projectId) =>
+    set((state) => {
+      if (hasOtherModalOpen(state, "projectDetail")) {
+        return state;
+      }
+      return { projectDetailId: projectId };
+    }),
+  closeProjectDetail: () => set({ projectDetailId: null }),
   setRolloverStatus: ({ isRunning, error }) =>
     set({ rolloverRunning: isRunning, rolloverError: error }),
 }));

@@ -7,6 +7,7 @@ import type {
 } from "../../lib/bindings";
 import { getErrorMessage } from "../../lib/errors";
 import { useUiStore } from "../../stores/ui-store";
+import { RelationshipPickers } from "../organization/RelationshipPickers";
 import { useLogicalTodayQuery } from "../tasks/task-queries";
 import { useModalFocusTrap } from "../timer/useModalFocusTrap";
 import {
@@ -56,6 +57,9 @@ export function HabitFormModal() {
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
   const [reminderTime, setReminderTime] = useState("");
+  const [areaId, setAreaId] = useState<string | null>(null);
+  const [projectId, setProjectId] = useState<string | null>(null);
+  const [goalId, setGoalId] = useState<string | null>(null);
   const [showHistory, setShowHistory] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -95,6 +99,9 @@ export function HabitFormModal() {
       setStartDate(logicalToday ?? "2026-12-10");
       setEndDate("");
       setReminderTime("");
+      setAreaId(null);
+      setProjectId(null);
+      setGoalId(null);
       setShowHistory(false);
       setFormError(null);
     } else {
@@ -113,6 +120,9 @@ export function HabitFormModal() {
       setStartDate(h.startDate);
       setEndDate(h.endDate ?? "");
       setReminderTime(h.reminderTime ?? "");
+      setAreaId(h.areaId ?? null);
+      setProjectId(h.projectId ?? null);
+      setGoalId(h.goalId ?? null);
       setShowHistory(false);
       setFormError(null);
     }
@@ -172,9 +182,9 @@ export function HabitFormModal() {
           startDate,
           endDate: endDate.trim() || null,
           reminderTime: reminderTime.trim() || null,
-          areaId: null,
-          goalId: null,
-          projectId: null,
+          areaId,
+          goalId,
+          projectId,
         });
       } else {
         await updateMutation.mutateAsync({
@@ -193,6 +203,9 @@ export function HabitFormModal() {
           startDate,
           endDate: endDate.trim() || null,
           reminderTime: reminderTime.trim() || null,
+          areaId,
+          goalId,
+          projectId,
         });
       }
       closeModal();
@@ -493,6 +506,17 @@ export function HabitFormModal() {
               {formError}
             </p>
           )}
+
+          <RelationshipPickers
+            compact
+            idPrefix="habit-form"
+            areaId={areaId}
+            projectId={projectId}
+            goalId={goalId}
+            onAreaChange={setAreaId}
+            onProjectChange={setProjectId}
+            onGoalChange={setGoalId}
+          />
 
           <div className="flex justify-end gap-2 pt-2">
             <button

@@ -5,6 +5,7 @@ import { commands } from "../../lib/bindings";
 import { getErrorMessage } from "../../lib/errors";
 import { queryKeys } from "../../lib/query-keys";
 import { useUiStore } from "../../stores/ui-store";
+import { RelationshipPickers } from "../organization/RelationshipPickers";
 import {
   configuredLocalInputToUtcIso,
   splitConfiguredLocalInput,
@@ -84,6 +85,9 @@ export function EventFormModal() {
   const [location, setLocation] = useState("");
   const [color, setColor] = useState("");
   const [reminderMinutes, setReminderMinutes] = useState("");
+  const [areaId, setAreaId] = useState<string | null>(null);
+  const [projectId, setProjectId] = useState<string | null>(null);
+  const [goalId, setGoalId] = useState<string | null>(null);
   const [showHistory, setShowHistory] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -139,6 +143,9 @@ export function EventFormModal() {
       setLocation("");
       setColor("");
       setReminderMinutes("");
+      setAreaId(null);
+      setProjectId(null);
+      setGoalId(null);
       setShowHistory(false);
       setInitialTimedBaseline(null);
       setFormError(null);
@@ -153,6 +160,9 @@ export function EventFormModal() {
           ? String(existingEvent.reminderMinutes)
           : "",
       );
+      setAreaId(existingEvent.areaId ?? null);
+      setProjectId(existingEvent.projectId ?? null);
+      setGoalId(existingEvent.goalId ?? null);
       setShowHistory(false);
       setFormError(null);
 
@@ -285,9 +295,9 @@ export function EventFormModal() {
           location: location.trim() || null,
           color: color.trim() || null,
           reminderMinutes: parsedReminder,
-          areaId: null,
-          projectId: null,
-          goalId: null,
+          areaId,
+          projectId,
+          goalId,
         });
       } else if (existingEvent) {
         await updateMutation.mutateAsync({
@@ -302,6 +312,9 @@ export function EventFormModal() {
           location: location.trim() || null,
           color: color.trim() || null,
           reminderMinutes: parsedReminder,
+          areaId,
+          projectId,
+          goalId,
         });
       }
       closeModal();
@@ -599,6 +612,17 @@ export function EventFormModal() {
               {formError}
             </p>
           )}
+
+          <RelationshipPickers
+            compact
+            idPrefix="event-form"
+            areaId={areaId}
+            projectId={projectId}
+            goalId={goalId}
+            onAreaChange={setAreaId}
+            onProjectChange={setProjectId}
+            onGoalChange={setGoalId}
+          />
 
           <div className="flex items-center justify-between gap-2 pt-2">
             <div>

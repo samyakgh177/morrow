@@ -18,6 +18,7 @@ import type { Priority, RolloverPolicy, TaskExecution } from "../../lib/bindings
 import { getErrorMessage, isErrorPayload } from "../../lib/errors";
 import { queryKeys } from "../../lib/query-keys";
 import { useUiStore } from "../../stores/ui-store";
+import { RelationshipPickers } from "../organization/RelationshipPickers";
 import {
   useDeleteRecurringOccurrenceMutation,
   useSetRecurringOccurrenceStatusMutation,
@@ -55,6 +56,9 @@ export function TaskRow({ task, logicalToday, showDateBadge = false }: TaskRowPr
   const [editEnd, setEditEnd] = useState(task.plannedEnd ?? "");
   const [editPriority, setEditPriority] = useState<Priority>(task.priority);
   const [editPolicy, setEditPolicy] = useState<RolloverPolicy>(task.rolloverPolicy);
+  const [editAreaId, setEditAreaId] = useState<string | null>(task.areaId ?? null);
+  const [editProjectId, setEditProjectId] = useState<string | null>(task.projectId ?? null);
+  const [editGoalId, setEditGoalId] = useState<string | null>(task.goalId ?? null);
   const [actionError, setActionError] = useState<string | null>(null);
 
   const statusMutation = useSetTaskStatusMutation();
@@ -210,6 +214,9 @@ export function TaskRow({ task, logicalToday, showDateBadge = false }: TaskRowPr
         plannedEnd: editEnd.trim() === "" ? null : editEnd.trim(),
         priority: editPriority,
         rolloverPolicy: editPolicy,
+        areaId: editAreaId,
+        projectId: editProjectId,
+        goalId: editGoalId,
       });
       setIsEditing(false);
     } catch (err) {
@@ -224,6 +231,9 @@ export function TaskRow({ task, logicalToday, showDateBadge = false }: TaskRowPr
     setEditEnd(task.plannedEnd ?? "");
     setEditPriority(task.priority);
     setEditPolicy(task.rolloverPolicy);
+    setEditAreaId(task.areaId ?? null);
+    setEditProjectId(task.projectId ?? null);
+    setEditGoalId(task.goalId ?? null);
     setActionError(null);
     setIsEditing(true);
   };
@@ -553,7 +563,20 @@ export function TaskRow({ task, logicalToday, showDateBadge = false }: TaskRowPr
             </select>
           </label>
 
-          <div className="flex items-end justify-end gap-2">
+          <div className="sm:col-span-3">
+            <RelationshipPickers
+              compact
+              idPrefix={`task-edit-${task.id}`}
+              areaId={editAreaId}
+              projectId={editProjectId}
+              goalId={editGoalId}
+              onAreaChange={setEditAreaId}
+              onProjectChange={setEditProjectId}
+              onGoalChange={setEditGoalId}
+            />
+          </div>
+
+          <div className="flex items-end justify-end gap-2 sm:col-span-3">
             <button
               type="button"
               onClick={() => setIsEditing(false)}
