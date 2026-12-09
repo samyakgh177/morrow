@@ -92,20 +92,22 @@ fn row_to_milestone(row: &Row<'_>) -> rusqlite::Result<AppResult<Milestone>> {
     let updated_at: String = row.get(9)?;
     let deleted_at: Option<String> = row.get(10)?;
     let version: i32 = row.get(11)?;
-    Ok(MilestoneStatus::from_db(&status_raw).map(|status| Milestone {
-        id,
-        goal_id,
-        title,
-        description,
-        status,
-        target_date,
-        completed_at,
-        sort_order,
-        created_at,
-        updated_at,
-        deleted_at,
-        version,
-    }))
+    Ok(
+        MilestoneStatus::from_db(&status_raw).map(|status| Milestone {
+            id,
+            goal_id,
+            title,
+            description,
+            status,
+            target_date,
+            completed_at,
+            sort_order,
+            created_at,
+            updated_at,
+            deleted_at,
+            version,
+        }),
+    )
 }
 
 fn row_to_project(row: &Row<'_>) -> rusqlite::Result<AppResult<Project>> {

@@ -36,6 +36,11 @@ vi.mock("../../lib/bindings", () => ({
   commands: {
     getSettings: vi.fn(),
     updateSettings: vi.fn(),
+    listBackups: vi.fn(async () => []),
+    createManualBackup: vi.fn(),
+    verifyBackup: vi.fn(),
+    getRestorePreflight: vi.fn(),
+    restoreBackup: vi.fn(),
     runRollover: vi.fn(async () => ({
       logicalToday: "2026-05-10",
       autoRolloverEnabled: true,
@@ -116,5 +121,70 @@ describe("SettingsPage roundtrip", () => {
 
     expect(await screen.findByText("Settings saved.")).toBeInTheDocument();
     expect(screen.getByText("Version 2")).toBeInTheDocument();
+  });
+
+  it("supports manual backup creation, active-timer restore warning, and full cache invalidation", async () => {
+    const user = userEvent.setup();
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const invalidateSpy = vi.spyOn(client, "invalidateQueries");
+
+    const sampleBackup = {
+      id: "manual-20261210T040000000Z.sqlite",
+      filename: "manual-20261210T040000000Z.sqlite",
+      category: "manual" as const,
+      createdAt: "2026-12-10T04:00:00.000Z",
+      sizeBytes: 65536,
+      schemaVersion: 11,
+      integrityStatus: "valid" as const,
+      integrityMessage: null,
+    };
+
+    vi.mocked(commands.listBackups)
+      .mockResolvedValueOnce([])
+      .mockResolvedValue([sampleBackup]);
+    vi.mocked(commands.createManualBackup).mockResolvedValue(sampleBackup);
+    vi.mocked(commands.getRestorePreflight).mockResolvedValue({
+      backup: sampleBackup,
+      hasActiveTimer: true,
+      activeTimerTaskTitle: "Deep Work Session",
+      inProgressTaskCount: 2,
+    });
+    vi.mocked(commands.restoreBackup).mockResolvedValue({
+      restoredBackupId: sampleBackup.id,
+      preRestoreBackupId: "pre-restore-20261210T040500000Z.sqlite",
+      schemaVersion: 11,
+    });
+
+    render(
+      <AppProviders queryClient={client} enableRolloverLifecycle={false}>
+        <SettingsPage />
+      </AppProviders>,
+    );
+
+    expect(
+      await screen.findByText(/No backups found yet/i),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Create Backup" }));
+    expect(
+      await screen.findByText(/Created verified backup: manual-20261210T040000000Z.sqlite/i),
+    ).toBeInTheDocument();
+    expect(await screen.findByText("manual-20261210T040000000Z.sqlite")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Restore" }));
+    expect(await screen.findByText("Confirm Backup Restore")).toBeInTheDocument();
+    expect(screen.getByText(/Active timer running:/i)).toBeInTheDocument();
+    expect(screen.getByText(/Deep Work Session/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Confirm Restore" }));
+    await waitFor(() => {
+      expect(commands.restoreBackup).toHaveBeenCalledWith(sampleBackup.id);
+    });
+    expect(
+      await screen.findByText(/Pre-restore safety backup saved as pre-restore-20261210T040500000Z.sqlite/i),
+    ).toBeInTheDocument();
+    expect(invalidateSpy).toHaveBeenCalledWith();
   });
 });

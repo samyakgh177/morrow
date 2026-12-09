@@ -19,7 +19,10 @@ const TE_COLS: &str = "
     te.created_at, te.updated_at, te.deleted_at, te.version
 ";
 
-fn row_to_task_execution(r: &rusqlite::Row<'_>, offset: usize) -> rusqlite::Result<AppResult<TaskExecution>> {
+fn row_to_task_execution(
+    r: &rusqlite::Row<'_>,
+    offset: usize,
+) -> rusqlite::Result<AppResult<TaskExecution>> {
     let source_str: String = r.get(offset + 1)?;
     let status_str: String = r.get(offset + 4)?;
     let priority_str: String = r.get(offset + 5)?;
@@ -72,8 +75,9 @@ fn row_to_series(r: &rusqlite::Row<'_>) -> rusqlite::Result<AppResult<RecurringS
 
     let mapped = (|| -> AppResult<RecurringSeriesView> {
         let weekdays: Vec<RecurrenceWeekday> = match weekdays_json {
-            Some(ref raw) => serde_json::from_str(raw)
-                .map_err(|_| AppError::Validation("Corrupt weekdays_json in recurrence_rules.".into()))?,
+            Some(ref raw) => serde_json::from_str(raw).map_err(|_| {
+                AppError::Validation("Corrupt weekdays_json in recurrence_rules.".into())
+            })?,
             None => Vec::new(),
         };
 
@@ -456,11 +460,14 @@ pub fn list_missed_transition_candidates(
     );
     let mut stmt = conn.prepare(&sql).map_err(map_sqlite_error)?;
     let mapped = stmt
-        .query_map(params![logical_today, i64::try_from(limit).unwrap_or(100)], |r| {
-            let te_res = row_to_task_execution(r, 0)?;
-            let policy_str: String = r.get(29)?;
-            Ok((te_res, policy_str))
-        })
+        .query_map(
+            params![logical_today, i64::try_from(limit).unwrap_or(100)],
+            |r| {
+                let te_res = row_to_task_execution(r, 0)?;
+                let policy_str: String = r.get(29)?;
+                Ok((te_res, policy_str))
+            },
+        )
         .map_err(map_sqlite_error)?;
 
     let mut out = Vec::new();
@@ -491,9 +498,10 @@ pub fn list_pending_ask_prompts(
     );
     let mut stmt = conn.prepare(&sql).map_err(map_sqlite_error)?;
     let mapped = stmt
-        .query_map(params![logical_today, i64::try_from(limit).unwrap_or(100)], |r| {
-            row_to_task_execution(r, 0)
-        })
+        .query_map(
+            params![logical_today, i64::try_from(limit).unwrap_or(100)],
+            |r| row_to_task_execution(r, 0),
+        )
         .map_err(map_sqlite_error)?;
 
     let mut out = Vec::new();
@@ -694,7 +702,8 @@ pub fn restore_recurring_occurrence(
 
     if affected == 0 {
         return Err(AppError::Validation(
-            "Recurring occurrence could not be restored (missing, non-recurring, or not deleted).".into(),
+            "Recurring occurrence could not be restored (missing, non-recurring, or not deleted)."
+                .into(),
         ));
     }
     crate::infrastructure::sqlite_repos::task_repo::get(tx, id, false)

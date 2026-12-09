@@ -1,11 +1,15 @@
 use std::path::Path;
 use std::sync::Arc;
 
+use crate::application::backup_service::BackupService;
 use crate::application::calendar_service::CalendarService;
 use crate::application::habit_service::HabitService;
+use crate::application::history_service::HistoryService;
 use crate::application::inbox_service::InboxService;
+use crate::application::journal_service::JournalService;
 use crate::application::note_service::NoteService;
 use crate::application::organization_service::OrganizationService;
+use crate::application::plan_import_service::PlanImportService;
 use crate::application::plan_service::PlanService;
 use crate::application::recurrence_service::RecurrenceService;
 use crate::application::rollover_service::RolloverService;
@@ -21,17 +25,21 @@ use crate::infrastructure::id::UuidV7Generator;
 pub struct AppState {
     pub db: Arc<Database>,
     pub clock: Arc<SystemClock>,
+    pub backup_service: Arc<BackupService>,
     pub settings_service: Arc<SettingsService>,
     pub task_service: Arc<TaskService>,
     pub rollover_service: Arc<RolloverService>,
     pub inbox_service: Arc<InboxService>,
+    pub journal_service: Arc<JournalService>,
     pub note_service: Arc<NoteService>,
     pub timer_service: Arc<TimerService>,
     pub recurrence_service: Arc<RecurrenceService>,
     pub calendar_service: Arc<CalendarService>,
     pub habit_service: Arc<HabitService>,
+    pub history_service: Arc<HistoryService>,
     pub organization_service: Arc<OrganizationService>,
     pub plan_service: Arc<PlanService>,
+    pub plan_import_service: Arc<PlanImportService>,
 }
 
 impl AppState {
@@ -54,14 +62,24 @@ impl AppState {
         )?);
         let clock = Arc::new(SystemClock);
         let ids = Arc::new(UuidV7Generator);
+        let backup_service = Arc::new(BackupService::new(Arc::clone(&db), clock.clone()));
         let settings_service = Arc::new(SettingsService::new(Arc::clone(&db), clock.clone()));
-        let task_service = Arc::new(TaskService::new(Arc::clone(&db), clock.clone(), ids.clone()));
+        let task_service = Arc::new(TaskService::new(
+            Arc::clone(&db),
+            clock.clone(),
+            ids.clone(),
+        ));
         let rollover_service = Arc::new(RolloverService::new(
             Arc::clone(&db),
             clock.clone(),
             ids.clone(),
         ));
         let inbox_service = Arc::new(InboxService::new(
+            Arc::clone(&db),
+            clock.clone(),
+            ids.clone(),
+        ));
+        let journal_service = Arc::new(JournalService::new(
             Arc::clone(&db),
             clock.clone(),
             ids.clone(),
@@ -91,24 +109,42 @@ impl AppState {
             clock.clone(),
             ids.clone(),
         ));
-        let organization_service =
-            Arc::new(OrganizationService::new(Arc::clone(&db), clock.clone(), ids.clone()));
-        let plan_service = Arc::new(PlanService::new(Arc::clone(&db), clock.clone(), ids));
+        let history_service = Arc::new(HistoryService::new(Arc::clone(&db)));
+        let organization_service = Arc::new(OrganizationService::new(
+            Arc::clone(&db),
+            clock.clone(),
+            ids.clone(),
+        ));
+        let plan_service = Arc::new(PlanService::new(
+            Arc::clone(&db),
+            clock.clone(),
+            ids.clone(),
+        ));
+        let plan_import_service = Arc::new(PlanImportService::new(
+            Arc::clone(&db),
+            clock.clone(),
+            ids,
+            Arc::clone(&backup_service),
+        ));
 
         Ok(Self {
             db,
             clock,
+            backup_service,
             settings_service,
             task_service,
             rollover_service,
             inbox_service,
+            journal_service,
             note_service,
             timer_service,
             recurrence_service,
             calendar_service,
             habit_service,
+            history_service,
             organization_service,
             plan_service,
+            plan_import_service,
         })
     }
 }

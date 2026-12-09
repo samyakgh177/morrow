@@ -1,6 +1,6 @@
 # Technical Specification — Morrow
 
-**Status:** Milestone 1 Implemented (Simplified Pragmatic Architecture)  
+**Status:** M1–M8 Implemented; M9 Specified
 **Target Platform:** macOS desktop first (Apple Silicon & Intel via Tauri 2)  
 
 ---
@@ -135,7 +135,19 @@ Because SQLite lacks range-exclusion constraints, `TimerService` protects agains
 - **Events (`data-changed`):** Emitted after commit with affected domain keys (`settings` active in Milestone 1; `tasks`, `recurrence`, `habits`, `calendar`, `inbox`, `notes`, `areas`, `goals`, `milestones`, `projects`, `plans`, `timer`, `history` added with their features).
 - **Frontend State:** `TanStack Query` caches backend data and invalidates on `data-changed`; `Zustand` holds ephemeral UI-only state; `react-hook-form` + `Zod` validate forms without replacing Rust authority.
 - **Error Handling (`thiserror`):** Active Milestone 1 `ErrorCode` variants: `NOT_FOUND`, `VALIDATION`, `BACKUP_INVALID`, `DB_ERROR`, `MIGRATION_FAILED`, `IO_ERROR`. Feature-specific error codes (`INVALID_TRANSITION`, `TIME_OVERLAP`, `TIMER_ALREADY_RUNNING`, etc.) will be added alongside their respective milestones. Raw SQL, internal paths, and stack traces are never exposed in `ErrorPayload`.
-- **Backup & Restore:** Uses `rusqlite::backup::Backup` under `Database`'s mutex (never raw copies of WAL files) and validates `PRAGMA integrity_check`.
+- **Backup & Restore (M9.1):**
+  - Uses `rusqlite::backup::Backup` under `Database`'s `Mutex<Connection>` (never raw copies of WAL files) and validates `PRAGMA integrity_check == 'ok'`.
+  - Categories and filename prefixes in `app_data_dir/backups/`: `manual-*`, `auto-*`, `pre-migration-*`, `pre-import-*`, `pre-restore-*`.
+  - Scheduled `auto-*` runs at most once per logical local day on app launch when `auto_backup_enabled = true` (no OS daemon).
+  - Retention: `manual-*` never auto-deleted; `auto-*` pruned to `backup_retention_count`; `pre-migration-*`, `pre-import-*`, and `pre-restore-*` each keep bounded counts and protect the newest safety backup.
+  - Restore validates SQLite format, integrity, core schema, and schema version `<=` supported migrations; warns if an active timer or in-progress work exists; creates a `pre-restore-*` backup; replaces the live connection in-place under lock; reconfigures pragmas; runs forward migrations if restoring an older supported DB; verifies post-restore integrity; and emits `data-changed` across all domains.
+- **Plan Import/Export (M9.2):**
+  - JSON envelope: `{ schemaVersion: 1, exportedAt, plan }`; unsupported versions fail with actionable errors.
+  - CSV: flat row-per-task (`plan_title`, `plan_description`, `day_number`, `phase_title`, `phase_order`, `day_title`, `day_description`, `task_title`, `task_description`, `priority`, `estimated_minutes`, `task_notes`, `resources`) where `resources` is a JSON array string and empty days export one row with blank `task_title`.
+  - Authoritative Rust validation shared by preview (line-numbered CSV / path-based JSON errors) and transactional commit; `pre-import` backup precedes write; imported plans default to `draft`; normalized title conflicts offer copy-with-editable-title or cancel (never silent overwrite).
+- **Journal & History (M9.3–M9.4):**
+  - Journal (`daily_reviews` + linked `notes` via `0012`) keys by logical local `YYYY-MM-DD`, enforces `expected_version` optimistic concurrency, and preserves notes on unlink or review soft-delete.
+  - History aggregates bounded date-range queries across operational tables and `activity_events` with `limit`/`offset` pagination, domain/status filters, and stable-key deduplication.
 - **Security:** Strict CSP enabled in `src-tauri/tauri.conf.json`. Only required capabilities (`core`, `opener`, and later scoped `dialog`/`fs`) enabled. Never enable shell or SQL plugins.
 
 ---

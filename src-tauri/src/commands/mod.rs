@@ -1,9 +1,13 @@
+pub mod backup;
 pub mod calendar;
 pub mod events;
 pub mod habits;
+pub mod history;
 pub mod inbox;
+pub mod journal;
 pub mod notes;
 pub mod organization;
+pub mod plan_import;
 pub mod plans;
 pub mod recurrence;
 pub mod rollover;

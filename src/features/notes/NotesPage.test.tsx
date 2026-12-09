@@ -48,6 +48,7 @@ function makeNote(overrides: Partial<Note_Serialize> = {}): Note_Serialize {
     projectId: null,
     goalId: null,
     inboxItemId: null,
+    dailyReviewId: null,
     createdAt: "2026-05-10T09:00:00.000Z",
     updatedAt: "2026-05-10T09:00:00.000Z",
     deletedAt: null,

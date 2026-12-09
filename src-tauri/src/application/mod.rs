@@ -1,8 +1,12 @@
+pub mod backup_service;
 pub mod calendar_service;
 pub mod habit_service;
+pub mod history_service;
 pub mod inbox_service;
+pub mod journal_service;
 pub mod note_service;
 pub mod organization_service;
+pub mod plan_import_service;
 pub mod plan_service;
 pub mod recurrence_service;
 pub mod rollover_service;

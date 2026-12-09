@@ -4,11 +4,13 @@ import {
   ArchiveRestore,
   BookOpen,
   CheckCircle2,
+  Download,
   Pencil,
   Play,
   Plus,
   RotateCcw,
   Trash2,
+  Upload,
 } from "lucide-react";
 import type { PlanStatus } from "../../lib/bindings";
 import { getErrorMessage } from "../../lib/errors";
@@ -21,14 +23,37 @@ import {
 import { PlanDetailDrawer } from "./PlanDetailDrawer";
 import { PlanEditorView } from "./PlanEditorView";
 import { PlanFormModal } from "./PlanFormModal";
+import { PlanImportModal } from "./PlanImportModal";
 import { PlanSessionDrawer } from "./PlanSessionDrawer";
 import {
   useDeletePlanMutation,
+  useExportPlanCsvMutation,
+  useExportPlanJsonMutation,
   usePlanEnrollmentsQuery,
   usePlansQuery,
   useRestorePlanMutation,
   useUpdatePlanMutation,
 } from "./plan-queries";
+
+function downloadPlanFile(filename: string, content: string, mimeType: string) {
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
+
+function toSafeFilenameSlug(title: string): string {
+  const slug = title
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  return slug || "learning-plan";
+}
 
 const STATUS_TABS: { value: PlanStatus | "all"; label: string }[] = [
   { value: "all", label: "All" },
@@ -48,6 +73,8 @@ export function PlansPage() {
   const [includeDeleted, setIncludeDeleted] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [importModalOpen, setImportModalOpen] = useState(false);
 
   const {
     data: plans = [],
@@ -76,6 +103,8 @@ export function PlansPage() {
   const updateMutation = useUpdatePlanMutation();
   const deleteMutation = useDeletePlanMutation();
   const restoreMutation = useRestorePlanMutation();
+  const exportJsonMutation = useExportPlanJsonMutation();
+  const exportCsvMutation = useExportPlanCsvMutation();
 
   if (editingPlanId) {
     return (
@@ -141,14 +170,24 @@ export function PlansPage() {
             Design structured multi-day curricula with phases, tasks, and learning resources.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => openPlanModal({ mode: "create" })}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3.5 py-2 text-sm font-medium text-white hover:opacity-90"
-        >
-          <Plus className="h-4 w-4" />
-          New Plan
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setImportModalOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-sm font-medium text-[var(--text-primary)] hover:bg-[var(--bg-muted)]"
+          >
+            <Upload className="h-4 w-4" />
+            Import Plan
+          </button>
+          <button
+            type="button"
+            onClick={() => openPlanModal({ mode: "create" })}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3.5 py-2 text-sm font-medium text-white hover:opacity-90"
+          >
+            <Plus className="h-4 w-4" />
+            New Plan
+          </button>
+        </div>
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3">
@@ -189,6 +228,15 @@ export function PlansPage() {
           Show deleted
         </label>
       </div>
+
+      {statusMessage && (
+        <div
+          role="status"
+          className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-700 dark:text-emerald-300"
+        >
+          {statusMessage}
+        </div>
+      )}
 
       {actionError && (
         <div
@@ -284,6 +332,46 @@ export function PlansPage() {
                       >
                         <Play className="h-3 w-3" />
                         {liveEnrollment ? "Sessions" : "Study"}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={exportJsonMutation.isPending}
+                        onClick={() =>
+                          handleAction(async () => {
+                            const json = await exportJsonMutation.mutateAsync(plan.id);
+                            downloadPlanFile(
+                              `${toSafeFilenameSlug(plan.title)}.json`,
+                              json,
+                              "application/json",
+                            );
+                            setStatusMessage(`Exported "${plan.title}" as JSON.`);
+                          })
+                        }
+                        aria-label={`Export ${plan.title} JSON`}
+                        className="inline-flex items-center gap-1 rounded-md border border-[var(--border-subtle)] px-2 py-1 text-[11px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-muted)] disabled:opacity-50"
+                      >
+                        <Download className="h-3 w-3" />
+                        JSON
+                      </button>
+                      <button
+                        type="button"
+                        disabled={exportCsvMutation.isPending}
+                        onClick={() =>
+                          handleAction(async () => {
+                            const csv = await exportCsvMutation.mutateAsync(plan.id);
+                            downloadPlanFile(
+                              `${toSafeFilenameSlug(plan.title)}.csv`,
+                              csv,
+                              "text/csv",
+                            );
+                            setStatusMessage(`Exported "${plan.title}" as CSV.`);
+                          })
+                        }
+                        aria-label={`Export ${plan.title} CSV`}
+                        className="inline-flex items-center gap-1 rounded-md border border-[var(--border-subtle)] px-2 py-1 text-[11px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-muted)] disabled:opacity-50"
+                      >
+                        <Download className="h-3 w-3" />
+                        CSV
                       </button>
                       {plan.status === "draft" && (
                         <button
@@ -407,6 +495,13 @@ export function PlansPage() {
       <PlanFormModal />
       <PlanDetailDrawer />
       <PlanSessionDrawer />
+      <PlanImportModal
+        isOpen={importModalOpen}
+        onClose={() => setImportModalOpen(false)}
+        onImported={(title) =>
+          setStatusMessage(`Imported "${title}" as draft.`)
+        }
+      />
     </div>
   );
 }

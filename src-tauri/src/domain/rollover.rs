@@ -137,8 +137,7 @@ pub fn validate_confirm_candidate(
     let date_str = validate_overdue_active_manual(task, logical_today)?;
     if task.rollover_policy == RolloverPolicy::Never {
         return Err(AppError::Validation(
-            "Tasks with rollover_policy 'never' cannot be carried forward via rollover."
-                .into(),
+            "Tasks with rollover_policy 'never' cannot be carried forward via rollover.".into(),
         ));
     }
     Ok(date_str)

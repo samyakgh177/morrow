@@ -50,6 +50,12 @@ export const queryKeys = {
   enrollmentSessions: (enrollmentId: string) =>
     ["plans", "enrollmentSessions", enrollmentId] as const,
   planSessionDetail: (sessionId: string) => ["plans", "sessionDetail", sessionId] as const,
+  backups: ["backups"] as const,
+  journal: ["journal"] as const,
+  journalReview: (date: string) => ["journal", "review", date] as const,
+  journalRecent: ["journal", "recent"] as const,
+  journalReviewNotes: (reviewId: string) => ["journal", "notes", reviewId] as const,
+  history: ["history"] as const,
 };
 
 export function queryRootsForDomain(domain: DataDomain): readonly (readonly string[])[] {
@@ -84,6 +90,10 @@ export function queryRootsForDomain(domain: DataDomain): readonly (readonly stri
       return [queryKeys.projects, queryKeys.organizationActivityRoot("project")];
     case "plans":
       return [queryKeys.plans];
+    case "journal":
+      return [queryKeys.journal, queryKeys.notes];
+    case "history":
+      return [queryKeys.history];
     default:
       return [[domain]];
   }

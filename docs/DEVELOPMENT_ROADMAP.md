@@ -1,6 +1,6 @@
 # Development Roadmap — Morrow
 
-This roadmap defines an incremental, milestone-driven build order. **Implementation must not begin until final Gate 0 approval is granted.**
+This roadmap defines an incremental, milestone-driven build order. **M1–M8 are completed; M9 is specified and next for implementation.**
 
 ---
 
@@ -16,7 +16,7 @@ This roadmap defines an incremental, milestone-driven build order. **Implementat
 
 ---
 
-## Milestone 1 — Foundation & Database Setup (Implemented — Awaiting Review)
+## Milestone 1 — Foundation & Database Setup (Completed)
 
 - Install approved Milestone 1 Rust & frontend dependencies (`rusqlite` 0.43.0 bundled+backup, `rusqlite_migration` 2.9.0, `r2d2` + `r2d2_sqlite`, `uuid` 1.29.3, `chrono`, `chrono-tz`, `thiserror`, `tauri-specta = "=2.0.0-rc.30"` + `specta = "=2.0.0-rc.29"` + `specta-typescript = "0.0.16"`, Tailwind v4, `shadcn/ui`, TanStack Query, Zustand, Zod, `react-hook-form`, Vitest)
 - Run compile + TypeScript binding-generation smoke test for `tauri-specta 2.0.0-rc.30` (if it fails, apply the approved fallback to hand-written typed IPC wrappers)
@@ -30,7 +30,7 @@ This roadmap defines an incremental, milestone-driven build order. **Implementat
 
 ---
 
-## Milestone 2 — Core Tasks, Today Dashboard, Upcoming, Inbox & Notes
+## Milestone 2 — Core Tasks, Today Dashboard, Upcoming, Inbox & Notes (Completed)
 
 - Implement `TaskService`, `RolloverService`, `InboxService`, and `NoteService`
 - Manual task CRUD, validated status transitions (`todo`, `in_progress`, `done`, `cancelled`), priorities, scheduling, and soft deletion
@@ -44,7 +44,7 @@ This roadmap defines an incremental, milestone-driven build order. **Implementat
 
 ---
 
-## Milestone 3 — Focus Timer & Time Tracking
+## Milestone 3 — Focus Timer & Time Tracking (Completed)
 
 - Implement `TimerService` and `task_time_logs` repository
 - Enforce single global active timer via partial unique index and serialized `BEGIN IMMEDIATE` transactions
@@ -57,7 +57,7 @@ This roadmap defines an incremental, milestone-driven build order. **Implementat
 
 ---
 
-## Milestone 4 — Recurring Tasks
+## Milestone 4 — Recurring Tasks (Completed)
 
 - Implement `RecurrenceService` and pure domain recurrence engine (`daily`, `weekly`, `monthly`, `yearly`, `interval`)
 - Deterministic, timezone-aware occurrence generation across DST boundaries, leap years, and month-ends (30-day rolling horizon)
@@ -71,7 +71,7 @@ This roadmap defines an incremental, milestone-driven build order. **Implementat
 
 ---
 
-## Milestone 5 — Calendar & Events
+## Milestone 5 — Calendar & Events (Completed)
 
 - Implement `CalendarService` and `calendar_events` repository (supporting timed UTC `[start_at, end_at)` events and **inclusive** `[start_date, end_date]` local-date all-day events)
 - Standalone calendar events (all-day and timed, colour, location, optional links, explicit event-to-task conversion)
@@ -82,7 +82,7 @@ This roadmap defines an incremental, milestone-driven build order. **Implementat
 
 ---
 
-## Milestone 6 — Habits
+## Milestone 6 — Habits (Completed)
 
 - Implement `HabitService`, `habits`, and `habit_logs` repositories
 - Support `boolean`, `numeric`, and `duration` tracking types with multiple `'completed'` logs per day for `numeric`/`duration` aggregated against targets and `min_threshold`, while enforcing single `boolean` completion and `ux_habit_logs_single_skip_or_rest` per day
@@ -94,7 +94,7 @@ This roadmap defines an incremental, milestone-driven build order. **Implementat
 
 ---
 
-## Milestone 7 — Areas, Goals, Milestones & Projects
+## Milestone 7 — Areas, Goals, Milestones & Projects (Completed)
 
 - Implement `AreaService`, `GoalService`, `MilestoneService`, and `ProjectService`
 - Area CRUD & non-destructive archival
@@ -107,7 +107,7 @@ This roadmap defines an incremental, milestone-driven build order. **Implementat
 
 ---
 
-## Milestone 8 — Structured Learning Plans
+## Milestone 8 — Structured Learning Plans (Completed)
 
 - Implement `PlanService` and `PlanExecutionService`
 - Greenfield plan CRUD (metadata, `phase_title`/`phase_order` on `plan_days`, ordered days, plan tasks, multiple resources per task)
@@ -120,19 +120,19 @@ This roadmap defines an incremental, milestone-driven build order. **Implementat
 
 ---
 
-## Milestone 9 — Import, History, Journal & Backups
+## Milestone 9 — Import, History, Journal & Backups (Completed; see [docs/M9_PLAN.md](./M9_PLAN.md))
 
-- CSV (Papa Parse + Zod preview) and JSON plan import/export
-- **History** operational audit view (completed/unfinished tasks, carried-forward items, missed/skipped recurrences, habit logs, events, time tracked, and daily reviews)
-- **Journal** focused reflection view (`daily_reviews` prompts + linked Markdown notes per logical day)
-- Safe online SQLite backup (`rusqlite::backup::Backup`), automatic backup triggers (pre-migration, pre-import, pre-restore, scheduled), integrity-checked restore flow, and portable JSON export/import
-- Comprehensive scenario test suite covering all critical automated scenarios
+- **M9.1 — Backup & Restore:** Manual, once-per-logical-day scheduled (`auto-*`), `pre-migration-*`, `pre-import-*`, and `pre-restore-*` online SQLite backups (`rusqlite::backup::Backup`) in `app_data_dir/backups/`, category-scoped retention pruning, integrity & schema-version validation, safe in-place WAL restore with active-timer warning, and Settings UI.
+- **M9.2 — Plan Import & Export:** Versioned JSON (`schemaVersion: 1`) and flat row-per-task CSV (with JSON-array `resources` cells) plan import/export, shared Rust preview/commit validation, normalized duplicate-title copy/cancel resolution, `draft` default, and pre-import backup.
+- **M9.3 — Journal:** Logical-day reflection view backed by `daily_reviews` + linked Markdown `notes` (`0012_journal_note_links.sql`), optimistic concurrency, and note link/unlink without deleting notes.
+- **M9.4 — History:** Read-only chronological operational archive with bounded date-range queries, domain/status filters, deduplicated events, pagination, and source navigation.
+- **Explicit M9 Exclusions:** No cloud sync, third-party app imports, full-workspace JSON export/import, merge-in-place plan import, custom project weighting, or OS backup daemon.
 
-**Exit Criteria:** User data is auditable, portable, and protected by verified online backup and restore.
+**Exit Criteria:** User data is auditable, plans are portable via CSV/JSON, daily reflection is linked to Markdown notes, and workspace recovery is protected by verified online backup and restore.
 
 ---
 
-## Milestone 10 — Polish & macOS Release Preparation
+## Milestone 10 — Polish & macOS Release Preparation (Planned — After M9)
 
 - Comprehensive keyboard shortcuts & command palette polish
 - Accessibility audit and calm UI/motion refinement
@@ -141,3 +141,6 @@ This roadmap defines an incremental, milestone-driven build order. **Implementat
 - macOS application bundling, signing/notarization setup (if distributing), and sustained daily dogfooding
 
 **Exit Criteria:** Release-ready macOS desktop MVP meeting all acceptance criteria.
+
+*(Note: No Milestone 11 scope has been defined in the project documentation yet.)*
+f

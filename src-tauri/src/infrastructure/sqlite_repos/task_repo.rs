@@ -85,9 +85,7 @@ pub fn get(conn: &Connection, id: &str, include_deleted: bool) -> AppResult<Task
     let row = stmt
         .query_row(params![id], RawTaskRow::from_row)
         .map_err(|e| match e {
-            rusqlite::Error::QueryReturnedNoRows => {
-                AppError::NotFound("Task not found.".into())
-            }
+            rusqlite::Error::QueryReturnedNoRows => AppError::NotFound("Task not found.".into()),
             other => map_sqlite_error(other),
         })?;
 

@@ -23,7 +23,9 @@ impl NoteStatus {
         match value {
             "active" => Ok(Self::Active),
             "archived" => Ok(Self::Archived),
-            _ => Err(AppError::Validation(format!("Invalid note status: {value}"))),
+            _ => Err(AppError::Validation(format!(
+                "Invalid note status: {value}"
+            ))),
         }
     }
 }
@@ -41,6 +43,7 @@ pub struct Note {
     pub project_id: Option<String>,
     pub goal_id: Option<String>,
     pub inbox_item_id: Option<String>,
+    pub daily_review_id: Option<String>,
     pub created_at: String,
     pub updated_at: String,
     pub deleted_at: Option<String>,
@@ -58,6 +61,7 @@ pub struct CreateNoteInput {
     pub project_id: Option<String>,
     pub goal_id: Option<String>,
     pub inbox_item_id: Option<String>,
+    pub daily_review_id: Option<String>,
 }
 
 /// Input for updating an existing Markdown note.
@@ -86,6 +90,7 @@ pub struct NoteFilter {
     pub status: Option<NoteStatus>,
     pub is_pinned: Option<bool>,
     pub search: Option<String>,
+    pub daily_review_id: Option<String>,
     pub include_deleted: Option<bool>,
 }
 
@@ -116,6 +121,7 @@ impl Note {
             project_id: normalize_optional_id(input.project_id),
             goal_id: normalize_optional_id(input.goal_id),
             inbox_item_id: normalize_optional_id(input.inbox_item_id),
+            daily_review_id: normalize_optional_id(input.daily_review_id),
             created_at: now_utc_iso.clone(),
             updated_at: now_utc_iso,
             deleted_at: None,

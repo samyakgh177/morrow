@@ -58,11 +58,7 @@ impl NoteService {
     pub fn list_note_activity(&self, note_id: &str) -> AppResult<Vec<ActivityEvent>> {
         self.db.read(|tx| {
             let _ = note_repo::get(tx, note_id, true)?;
-            activity_event_repo::list_for_entity(
-                tx,
-                ActivityEntityType::Note.as_str(),
-                note_id,
-            )
+            activity_event_repo::list_for_entity(tx, ActivityEntityType::Note.as_str(), note_id)
         })
     }
 

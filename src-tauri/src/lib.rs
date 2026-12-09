@@ -4,31 +4,41 @@ pub mod commands;
 pub mod domain;
 pub mod infrastructure;
 
+use std::sync::Arc;
+
 use specta_typescript::Typescript;
 use tauri::Manager;
 use tauri_specta::{Builder, collect_commands, collect_events};
 
 use crate::app_state::AppState;
+use crate::commands::backup::{
+    create_manual_backup, get_restore_preflight, list_backups, restore_backup,
+    run_scheduled_backup_if_due, verify_backup,
+};
 use crate::commands::calendar::{
-    create_calendar_event, delete_calendar_event, get_calendar_event,
-    list_calendar_event_activity, list_calendar_events_in_range, restore_calendar_event,
-    update_calendar_event,
+    create_calendar_event, delete_calendar_event, get_calendar_event, list_calendar_event_activity,
+    list_calendar_events_in_range, restore_calendar_event, update_calendar_event,
 };
 use crate::commands::events::DataChanged;
 use crate::commands::habits::{
     archive_habit, create_habit, delete_habit, delete_habit_log, get_habit, get_habit_progress,
     list_habit_activity, list_habit_logs, list_habits, list_habits_for_date,
-    list_habits_with_progress, log_habit,
-    pause_habit, restore_habit, restore_habit_log, resume_habit, update_habit, update_habit_log,
+    list_habits_with_progress, log_habit, pause_habit, restore_habit, restore_habit_log,
+    resume_habit, update_habit, update_habit_log,
 };
+use crate::commands::history::list_history_entries;
 use crate::commands::inbox::{
     archive_inbox_item, capture_inbox_item, convert_inbox_to_note, convert_inbox_to_task,
-    delete_inbox_item, get_inbox_item, list_inbox_activity, list_inbox_items,
-    restore_inbox_item, unarchive_inbox_item, update_inbox_item,
+    delete_inbox_item, get_inbox_item, list_inbox_activity, list_inbox_items, restore_inbox_item,
+    unarchive_inbox_item, update_inbox_item,
+};
+use crate::commands::journal::{
+    create_review_note, delete_daily_review, get_daily_review, link_note_to_review,
+    list_daily_reviews, list_review_notes, unlink_note_from_review, upsert_daily_review,
 };
 use crate::commands::notes::{
-    archive_note, create_note, delete_note, get_note, list_note_activity, list_notes,
-    restore_note, set_note_pinned, unarchive_note, update_note,
+    archive_note, create_note, delete_note, get_note, list_note_activity, list_notes, restore_note,
+    set_note_pinned, unarchive_note, update_note,
 };
 use crate::commands::organization::{
     create_area, create_goal, create_milestone, create_project, delete_area, delete_goal,
@@ -37,16 +47,19 @@ use crate::commands::organization::{
     restore_area, restore_goal, restore_milestone, restore_project, unlink_goal_project,
     update_area, update_goal, update_milestone, update_project,
 };
+use crate::commands::plan_import::{
+    export_plan_csv, export_plan_json, import_plan, preview_plan_import,
+};
 use crate::commands::plans::{
     abandon_enrollment, close_plan_day_session, complete_enrollment, create_plan, create_plan_day,
     create_plan_task, create_plan_task_resource, delete_plan, delete_plan_day, delete_plan_task,
     delete_plan_task_resource, enroll_in_plan, get_plan_session_detail, get_plan_with_curriculum,
     jump_to_plan_day, list_active_plan_sessions, list_enrollment_sessions, list_plan_activity,
-    list_plan_enrollments, list_plans, pause_enrollment, reorder_plan_days, reorder_plan_task_resources,
-    reorder_plan_tasks, repeat_current_day, restore_plan, restore_plan_day, restore_plan_task,
-    restore_plan_task_resource, resume_enrollment, revisit_plan_day, set_plan_task_status,
-    start_plan_day_session, update_plan, update_plan_day, update_plan_task,
-    update_plan_task_resource,
+    list_plan_enrollments, list_plans, pause_enrollment, reorder_plan_days,
+    reorder_plan_task_resources, reorder_plan_tasks, repeat_current_day, restore_plan,
+    restore_plan_day, restore_plan_task, restore_plan_task_resource, resume_enrollment,
+    revisit_plan_day, set_plan_task_status, start_plan_day_session, update_plan, update_plan_day,
+    update_plan_task, update_plan_task_resource,
 };
 use crate::commands::recurrence::{
     create_recurring_task, delete_recurring_occurrence, delete_recurring_series,
@@ -74,6 +87,12 @@ fn specta_builder() -> Builder<tauri::Wry> {
             get_settings,
             get_logical_today,
             update_settings,
+            list_backups,
+            create_manual_backup,
+            verify_backup,
+            get_restore_preflight,
+            restore_backup,
+            run_scheduled_backup_if_due,
             create_task,
             get_task,
             list_tasks,
@@ -221,6 +240,19 @@ fn specta_builder() -> Builder<tauri::Wry> {
             list_enrollment_sessions,
             get_plan_session_detail,
             set_plan_task_status,
+            preview_plan_import,
+            import_plan,
+            export_plan_json,
+            export_plan_csv,
+            get_daily_review,
+            list_daily_reviews,
+            upsert_daily_review,
+            delete_daily_review,
+            list_review_notes,
+            create_review_note,
+            link_note_to_review,
+            unlink_note_from_review,
+            list_history_entries,
         ])
         .events(collect_events![DataChanged])
 }
@@ -246,7 +278,14 @@ pub fn run() {
                 .expect("resolve macOS app_data_dir");
             let state = AppState::initialize(&app_data_dir)
                 .expect("initialize Morrow database and application state");
+            let scheduled_backup_service = Arc::clone(&state.backup_service);
             app.manage(state);
+
+            std::thread::spawn(move || {
+                if let Err(err) = scheduled_backup_service.run_scheduled_backup_if_due() {
+                    eprintln!("Scheduled backup check failed on launch: {err}");
+                }
+            });
 
             Ok(())
         })

@@ -1,15 +1,22 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
+use std::time::Duration;
 
+use chrono::{DateTime, NaiveDate, Utc};
 use chrono_tz::Tz;
-use rusqlite::{Connection, Transaction, TransactionBehavior, params};
+use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior, params};
 
+use crate::domain::backup::{BackupCategory, BackupMetadata, SAFETY_BACKUP_RETENTION_COUNT};
 use crate::domain::error::{AppError, AppResult};
 use crate::domain::id::IdGenerator;
-use crate::infrastructure::backup::run_online_backup;
+use crate::infrastructure::backup::{
+    create_verified_backup_from_conn, prune_category_backups, run_online_backup,
+};
 use crate::infrastructure::error_map::{map_io_error, map_sqlite_error};
 use crate::infrastructure::id::UuidV7Generator;
-use crate::infrastructure::migrations::run_migrations;
+use crate::infrastructure::migrations::{
+    LATEST_SCHEMA_VERSION, current_schema_version, run_migrations,
+};
 
 const PENDING_DEVICE_ID_SENTINEL: &str = "__PENDING_DEVICE_ID__";
 
@@ -87,6 +94,7 @@ impl Database {
 
         let mut conn = Connection::open(&db_path).map_err(map_sqlite_error)?;
         configure_connection(&conn)?;
+        create_pre_migration_backup_if_needed(&conn, &db_path)?;
         run_migrations(&mut conn)?;
         initialize_first_launch_settings(&conn, &UuidV7Generator, tz_detector)?;
 
@@ -98,6 +106,13 @@ impl Database {
 
     pub fn db_path(&self) -> &Path {
         &self.db_path
+    }
+
+    pub fn backups_dir(&self) -> PathBuf {
+        self.db_path
+            .parent()
+            .unwrap_or_else(|| Path::new("."))
+            .join("backups")
     }
 
     /// Acquires the database mutex and runs `f` inside a consistent read-only `DEFERRED` transaction.
@@ -154,10 +169,167 @@ impl Database {
         run_online_backup(&guard, dest_path)
     }
 
+    /// Creates and verifies a categorized online backup in `backups_dir` while holding the mutex.
+    pub fn create_verified_backup(
+        &self,
+        category: BackupCategory,
+        now_utc: DateTime<Utc>,
+        logical_date: Option<NaiveDate>,
+    ) -> AppResult<BackupMetadata> {
+        let guard = self.conn.lock().map_err(|_| AppError::DbError(None))?;
+        create_verified_backup_from_conn(
+            &guard,
+            &self.backups_dir(),
+            category,
+            now_utc,
+            logical_date,
+            LATEST_SCHEMA_VERSION,
+        )
+    }
+
+    /// Replaces the live database in-place from a validated backup file while holding the
+    /// connection mutex exclusively. Creates a verified `pre-restore-*` backup first and
+    /// recovers from it automatically if any post-start failure occurs.
+    pub fn replace_from_backup(
+        &self,
+        candidate_path: &Path,
+        now_utc: DateTime<Utc>,
+        simulate_post_replace_failure: bool,
+    ) -> AppResult<(String, i32)> {
+        let mut guard = self.conn.lock().map_err(|_| AppError::DbError(None))?;
+        if !guard.is_autocommit() {
+            return Err(AppError::BackupInvalid(
+                "Cannot restore while a database transaction is active.".into(),
+            ));
+        }
+
+        let backups_dir = self.backups_dir();
+        let pre_restore_meta = create_verified_backup_from_conn(
+            &guard,
+            &backups_dir,
+            BackupCategory::PreRestore,
+            now_utc,
+            None,
+            LATEST_SCHEMA_VERSION,
+        )?;
+        let pre_restore_path = backups_dir.join(&pre_restore_meta.filename);
+
+        let replace_outcome =
+            perform_in_place_replace(&mut guard, candidate_path, simulate_post_replace_failure);
+
+        match replace_outcome {
+            Ok(schema_version) => {
+                let _ = prune_category_backups(
+                    &backups_dir,
+                    BackupCategory::PreRestore,
+                    SAFETY_BACKUP_RETENTION_COUNT,
+                    LATEST_SCHEMA_VERSION,
+                    Some(&pre_restore_meta.filename),
+                );
+                Ok((pre_restore_meta.id, schema_version))
+            }
+            Err(restore_err) => {
+                if let Err(recovery_err) =
+                    perform_in_place_replace(&mut guard, &pre_restore_path, false)
+                {
+                    return Err(AppError::BackupInvalid(format!(
+                        "Restore failed ({restore_err}) and automatic recovery also failed ({recovery_err}). Your pre-restore backup is preserved at {}.",
+                        pre_restore_meta.filename
+                    )));
+                }
+                Err(AppError::BackupInvalid(format!(
+                    "Restore failed and the live database was recovered from pre-restore backup {}: {restore_err}",
+                    pre_restore_meta.filename
+                )))
+            }
+        }
+    }
+
     /// Exposes the underlying mutex for low-level integration tests of SQLite constraints.
     pub fn raw_connection_mutex(&self) -> &Mutex<Connection> {
         &self.conn
     }
+}
+
+fn perform_in_place_replace(
+    dest_conn: &mut Connection,
+    src_path: &Path,
+    simulate_post_replace_failure: bool,
+) -> AppResult<i32> {
+    let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+    let src_conn = Connection::open_with_flags(src_path, flags).map_err(|_| {
+        AppError::BackupInvalid("Failed to open backup database for restore.".into())
+    })?;
+
+    {
+        let backup =
+            rusqlite::backup::Backup::new(&src_conn, dest_conn).map_err(map_sqlite_error)?;
+        backup
+            .run_to_completion(100, Duration::from_millis(5), None)
+            .map_err(map_sqlite_error)?;
+    }
+
+    if simulate_post_replace_failure {
+        return Err(AppError::BackupInvalid(
+            "Simulated failure after database replacement.".into(),
+        ));
+    }
+
+    configure_connection(dest_conn)?;
+    run_migrations(dest_conn)?;
+
+    let integrity: String = dest_conn
+        .query_row("PRAGMA integrity_check", [], |row| row.get(0))
+        .map_err(map_sqlite_error)?;
+    if integrity != "ok" {
+        return Err(AppError::BackupInvalid(format!(
+            "Post-restore integrity check failed: {integrity}"
+        )));
+    }
+
+    current_schema_version(dest_conn)
+}
+
+fn create_pre_migration_backup_if_needed(conn: &Connection, db_path: &Path) -> AppResult<()> {
+    let current_ver = current_schema_version(conn)?;
+    if current_ver >= LATEST_SCHEMA_VERSION {
+        return Ok(());
+    }
+
+    let user_table_count: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(map_sqlite_error)?;
+
+    if current_ver == 0 && user_table_count == 0 {
+        return Ok(());
+    }
+
+    let backups_dir = db_path
+        .parent()
+        .unwrap_or_else(|| Path::new("."))
+        .join("backups");
+    let meta = create_verified_backup_from_conn(
+        conn,
+        &backups_dir,
+        BackupCategory::PreMigration,
+        Utc::now(),
+        None,
+        LATEST_SCHEMA_VERSION,
+    )?;
+
+    let _ = prune_category_backups(
+        &backups_dir,
+        BackupCategory::PreMigration,
+        SAFETY_BACKUP_RETENTION_COUNT,
+        LATEST_SCHEMA_VERSION,
+        Some(&meta.filename),
+    );
+
+    Ok(())
 }
 
 pub fn configure_connection(conn: &Connection) -> AppResult<()> {
@@ -180,11 +352,9 @@ where
     F: FnOnce() -> Option<String>,
 {
     let current_device_id: String = conn
-        .query_row(
-            "SELECT device_id FROM app_settings WHERE id = 1",
-            [],
-            |r| r.get(0),
-        )
+        .query_row("SELECT device_id FROM app_settings WHERE id = 1", [], |r| {
+            r.get(0)
+        })
         .map_err(map_sqlite_error)?;
 
     if current_device_id == PENDING_DEVICE_ID_SENTINEL || current_device_id.trim().is_empty() {

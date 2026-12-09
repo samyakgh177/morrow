@@ -15,13 +15,21 @@ use crate::infrastructure::db::Database;
 use crate::infrastructure::sqlite_repos::{activity_event_repo, calendar_repo, settings_repo};
 
 /// Resolves local `YYYY-MM-DD 00:00:00` in `tz` to a UTC instant, handling DST folds and gaps.
-fn local_midnight_to_utc(date: NaiveDate, tz: Tz, prefer_latest_on_fold: bool) -> AppResult<DateTime<Utc>> {
+fn local_midnight_to_utc(
+    date: NaiveDate,
+    tz: Tz,
+    prefer_latest_on_fold: bool,
+) -> AppResult<DateTime<Utc>> {
     let mut candidate = date.and_time(NaiveTime::MIN);
     for _ in 0..=180 {
         match tz.from_local_datetime(&candidate) {
             LocalResult::Single(dt) => return Ok(dt.with_timezone(&Utc)),
             LocalResult::Ambiguous(earliest, latest) => {
-                let chosen = if prefer_latest_on_fold { latest } else { earliest };
+                let chosen = if prefer_latest_on_fold {
+                    latest
+                } else {
+                    earliest
+                };
                 return Ok(chosen.with_timezone(&Utc));
             }
             LocalResult::None => {
@@ -46,7 +54,10 @@ impl CalendarService {
         Self { db, clock, ids }
     }
 
-    pub fn create_calendar_event(&self, input: CreateCalendarEventInput) -> AppResult<CalendarEvent> {
+    pub fn create_calendar_event(
+        &self,
+        input: CreateCalendarEventInput,
+    ) -> AppResult<CalendarEvent> {
         let event_id = self.ids.next_id().to_string();
         let activity_id = self.ids.next_id().to_string();
 
@@ -92,16 +103,19 @@ impl CalendarService {
                 "range_end_date cannot be earlier than range_start_date.".into(),
             ));
         }
-        let end_exclusive_date = end_date
-            .succ_opt()
-            .ok_or_else(|| AppError::Validation("range_end_date is out of supported range.".into()))?;
+        let end_exclusive_date = end_date.succ_opt().ok_or_else(|| {
+            AppError::Validation("range_end_date is out of supported range.".into())
+        })?;
 
         let include_deleted = query.include_deleted.unwrap_or(false);
 
         self.db.read(|tx| {
             let settings = settings_repo::get(tx)?;
             let tz: Tz = settings.timezone.parse().map_err(|_| {
-                AppError::Validation(format!("Invalid configured timezone '{}'.", settings.timezone))
+                AppError::Validation(format!(
+                    "Invalid configured timezone '{}'.",
+                    settings.timezone
+                ))
             })?;
             let range_start_utc = local_midnight_to_utc(start_date, tz, false)?;
             let range_end_utc = local_midnight_to_utc(end_exclusive_date, tz, true)?;
@@ -117,7 +131,10 @@ impl CalendarService {
         })
     }
 
-    pub fn update_calendar_event(&self, input: UpdateCalendarEventInput) -> AppResult<CalendarEvent> {
+    pub fn update_calendar_event(
+        &self,
+        input: UpdateCalendarEventInput,
+    ) -> AppResult<CalendarEvent> {
         let activity_id = self.ids.next_id().to_string();
 
         self.db.transaction(|tx| {

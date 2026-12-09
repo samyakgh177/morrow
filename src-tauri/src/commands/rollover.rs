@@ -51,10 +51,11 @@ pub async fn confirm_task_rollover(
     task_ids: Vec<String>,
 ) -> Result<Vec<TaskExecution>, ErrorPayload> {
     let service = Arc::clone(&state.rollover_service);
-    let carried = tauri::async_runtime::spawn_blocking(move || service.confirm_task_rollover(task_ids))
-        .await
-        .map_err(|_| AppError::DbError(None).to_payload())?
-        .map_err(|e| e.to_payload())?;
+    let carried =
+        tauri::async_runtime::spawn_blocking(move || service.confirm_task_rollover(task_ids))
+            .await
+            .map_err(|_| AppError::DbError(None).to_payload())?
+            .map_err(|e| e.to_payload())?;
 
     if !carried.is_empty() {
         emit_tasks_changed(&app);

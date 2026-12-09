@@ -225,12 +225,9 @@ mod tests {
     #[test]
     fn manual_interval_rejects_future_timestamps() {
         let now = Utc.with_ymd_and_hms(2026, 12, 9, 10, 0, 0).unwrap();
-        let err = validate_manual_interval(
-            "2026-12-09T09:59:00.000Z",
-            "2026-12-09T10:00:01.000Z",
-            now,
-        )
-        .unwrap_err();
+        let err =
+            validate_manual_interval("2026-12-09T09:59:00.000Z", "2026-12-09T10:00:01.000Z", now)
+                .unwrap_err();
         assert_eq!(err.code(), crate::domain::error::ErrorCode::Validation);
     }
 
@@ -246,8 +243,7 @@ mod tests {
     #[test]
     fn update_manual_time_log_input_deserializes_three_state_note_patch() {
         let omitted: UpdateManualTimeLogInput =
-            serde_json::from_str(r#"{"id":"log-1","expectedVersion":1}"#)
-                .expect("omitted note");
+            serde_json::from_str(r#"{"id":"log-1","expectedVersion":1}"#).expect("omitted note");
         assert_eq!(omitted.note, None);
 
         let cleared: UpdateManualTimeLogInput =

@@ -36,7 +36,9 @@ impl TaskSource {
             "manual" => Ok(Self::Manual),
             "plan" => Ok(Self::Plan),
             "recurring" => Ok(Self::Recurring),
-            _ => Err(AppError::Validation(format!("Invalid task source: {value}"))),
+            _ => Err(AppError::Validation(format!(
+                "Invalid task source: {value}"
+            ))),
         }
     }
 }
@@ -72,7 +74,9 @@ impl TaskStatus {
             "cancelled" => Ok(Self::Cancelled),
             "missed" => Ok(Self::Missed),
             "skipped" => Ok(Self::Skipped),
-            _ => Err(AppError::Validation(format!("Invalid task status: {value}"))),
+            _ => Err(AppError::Validation(format!(
+                "Invalid task status: {value}"
+            ))),
         }
     }
 }
@@ -446,7 +450,9 @@ impl TaskExecution {
                 self.completed_at = None;
                 self.cancelled_at = None;
             }
-            TaskStatus::Missed | TaskStatus::Skipped => unreachable!("rejected by transition check"),
+            TaskStatus::Missed | TaskStatus::Skipped => {
+                unreachable!("rejected by transition check")
+            }
         }
         self.updated_at = now_utc_iso;
         Ok(self)
@@ -464,13 +470,12 @@ impl TaskExecution {
         }
         match self.status {
             TaskStatus::Todo | TaskStatus::InProgress => Ok(()),
-            TaskStatus::Done
-            | TaskStatus::Cancelled
-            | TaskStatus::Missed
-            | TaskStatus::Skipped => Err(AppError::InvalidTransition(format!(
-                "Cannot start timer or log time on a task with status '{}'.",
-                self.status.as_str()
-            ))),
+            TaskStatus::Done | TaskStatus::Cancelled | TaskStatus::Missed | TaskStatus::Skipped => {
+                Err(AppError::InvalidTransition(format!(
+                    "Cannot start timer or log time on a task with status '{}'.",
+                    self.status.as_str()
+                )))
+            }
         }
     }
 
@@ -551,7 +556,10 @@ pub fn validate_manual_status_transition(from: TaskStatus, to: TaskStatus) -> Ap
             TaskStatus::InProgress | TaskStatus::Done | TaskStatus::Cancelled
         ),
         TaskStatus::InProgress => {
-            matches!(to, TaskStatus::Todo | TaskStatus::Done | TaskStatus::Cancelled)
+            matches!(
+                to,
+                TaskStatus::Todo | TaskStatus::Done | TaskStatus::Cancelled
+            )
         }
         TaskStatus::Done => matches!(to, TaskStatus::Todo | TaskStatus::InProgress),
         TaskStatus::Cancelled => matches!(to, TaskStatus::Todo | TaskStatus::InProgress),
@@ -585,9 +593,7 @@ pub fn validate_optional_date(raw: Option<&str>) -> AppResult<Option<String>> {
             if trimmed.is_empty() {
                 return Ok(None);
             }
-            if trimmed.len() != 10
-                || NaiveDate::parse_from_str(trimmed, "%Y-%m-%d").is_err()
-            {
+            if trimmed.len() != 10 || NaiveDate::parse_from_str(trimmed, "%Y-%m-%d").is_err() {
                 return Err(AppError::Validation(
                     "Date must use valid YYYY-MM-DD format.".into(),
                 ));
@@ -605,9 +611,8 @@ pub fn validate_optional_time(raw: Option<&str>) -> AppResult<Option<String>> {
             if trimmed.is_empty() {
                 return Ok(None);
             }
-            validate_hh_mm(trimmed).map_err(|_| {
-                AppError::Validation("Time must use valid HH:MM format.".into())
-            })?;
+            validate_hh_mm(trimmed)
+                .map_err(|_| AppError::Validation("Time must use valid HH:MM format.".into()))?;
             Ok(Some(trimmed.to_string()))
         }
     }
@@ -678,17 +683,19 @@ mod tests {
 
     #[test]
     fn validates_title_dates_times_and_estimates() {
-        assert!(TaskExecution::new_manual(
-            "id".into(),
-            CreateTaskInput {
-                title: "   ".into(),
-                ..Default::default()
-            },
-            Priority::Medium,
-            RolloverPolicy::CarryForward,
-            "2026-12-09T12:00:00.000Z".into(),
-        )
-        .is_err());
+        assert!(
+            TaskExecution::new_manual(
+                "id".into(),
+                CreateTaskInput {
+                    title: "   ".into(),
+                    ..Default::default()
+                },
+                Priority::Medium,
+                RolloverPolicy::CarryForward,
+                "2026-12-09T12:00:00.000Z".into(),
+            )
+            .is_err()
+        );
 
         assert!(validate_optional_date(Some("2026-02-30")).is_err());
         assert!(validate_optional_date(Some("2026-12-9")).is_err());
@@ -752,7 +759,10 @@ mod tests {
         let done = task
             .apply_status_transition(TaskStatus::Done, "2026-12-09T13:00:00.000Z".into())
             .unwrap();
-        assert_eq!(done.completed_at.as_deref(), Some("2026-12-09T13:00:00.000Z"));
+        assert_eq!(
+            done.completed_at.as_deref(),
+            Some("2026-12-09T13:00:00.000Z")
+        );
         assert_eq!(done.cancelled_at, None);
 
         // Cannot move Done directly to Cancelled

@@ -655,6 +655,7 @@ Markdown notes entity supporting a dedicated **Notes** view and contextual acces
   - `idx_notes_area ON notes(area_id) WHERE deleted_at IS NULL`
   - `idx_notes_project ON notes(project_id) WHERE deleted_at IS NULL`
   - `idx_notes_goal ON notes(goal_id) WHERE deleted_at IS NULL`
+  - *(Planned M9, migration `0012_journal_note_links.sql`)* `daily_review_id TEXT REFERENCES daily_reviews(id) ON DELETE SET NULL` + `idx_notes_daily_review ON notes(daily_review_id) WHERE deleted_at IS NULL AND daily_review_id IS NOT NULL`
 
 ---
 
@@ -690,6 +691,7 @@ Immutable append-only cross-domain audit history.
 | `device_id` | `TEXT` | `NOT NULL` | Device UUID |
 
 - **Indexes:** `idx_activity_events_entity_time ON activity_events(entity_type, entity_id, occurred_at)`, `idx_activity_events_occurred ON activity_events(occurred_at)`.
+- **M9 History & Backups Note:** Bounded History queries leverage `idx_activity_events_occurred`, `idx_task_executions_scheduled`, `idx_habit_logs_habit_date`, `idx_calendar_events_date`, and `idx_task_time_logs_task`. No backup metadata table is required; backups are stored as category-prefixed files in `app_data_dir/backups/` using filesystem metadata.
 
 #### 25. `sync_outbox` *(Reserved — Unused in MVP)*
 | Column | Type | Constraints / Default | Notes |

@@ -173,9 +173,10 @@ impl CalendarEvent {
                     "All-day events cannot specify start_at or end_at.".into(),
                 ));
             }
-            let raw_start = input.start_date.as_deref().ok_or_else(|| {
-                AppError::Validation("All-day event requires start_date.".into())
-            })?;
+            let raw_start = input
+                .start_date
+                .as_deref()
+                .ok_or_else(|| AppError::Validation("All-day event requires start_date.".into()))?;
             let raw_end = input.end_date.as_deref().unwrap_or(raw_start);
             let (s_date, e_date) = validate_all_day_dates(raw_start, raw_end)?;
             (None, None, Some(s_date), Some(e_date))
@@ -185,12 +186,14 @@ impl CalendarEvent {
                     "Timed events cannot specify start_date or end_date.".into(),
                 ));
             }
-            let raw_start = input.start_at.as_deref().ok_or_else(|| {
-                AppError::Validation("Timed event requires start_at.".into())
-            })?;
-            let raw_end = input.end_at.as_deref().ok_or_else(|| {
-                AppError::Validation("Timed event requires end_at.".into())
-            })?;
+            let raw_start = input
+                .start_at
+                .as_deref()
+                .ok_or_else(|| AppError::Validation("Timed event requires start_at.".into()))?;
+            let raw_end = input
+                .end_at
+                .as_deref()
+                .ok_or_else(|| AppError::Validation("Timed event requires end_at.".into()))?;
             let (s_at, e_at) = validate_timed_bounds(raw_start, raw_end)?;
             (Some(s_at), Some(e_at), None, None)
         };

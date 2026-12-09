@@ -424,3 +424,44 @@ export function useSetPlanTaskStatusMutation() {
     },
   });
 }
+
+export function usePreviewPlanImportMutation() {
+  return useMutation({
+    mutationFn: ({
+      format,
+      content,
+      overrideTitle,
+    }: {
+      format: "json" | "csv";
+      content: string;
+      overrideTitle: string | null;
+    }) => commands.previewPlanImport(format, content, overrideTitle),
+  });
+}
+
+export function useImportPlanMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: {
+      format: "json" | "csv";
+      content: string;
+      overrideTitle: string | null;
+      allowDuplicateCopy: boolean;
+    }) => commands.importPlan(input),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: [...queryKeys.plans] });
+    },
+  });
+}
+
+export function useExportPlanJsonMutation() {
+  return useMutation({
+    mutationFn: (planId: string) => commands.exportPlanJson(planId),
+  });
+}
+
+export function useExportPlanCsvMutation() {
+  return useMutation({
+    mutationFn: (planId: string) => commands.exportPlanCsv(planId),
+  });
+}

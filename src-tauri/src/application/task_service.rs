@@ -88,8 +88,7 @@ impl TaskService {
 
     pub fn list_tasks(&self, mut filter: TaskFilter) -> AppResult<Vec<TaskExecution>> {
         filter.scheduled_date = validate_optional_date(filter.scheduled_date.as_deref())?;
-        filter.scheduled_date_from =
-            validate_optional_date(filter.scheduled_date_from.as_deref())?;
+        filter.scheduled_date_from = validate_optional_date(filter.scheduled_date_from.as_deref())?;
         filter.scheduled_date_to = validate_optional_date(filter.scheduled_date_to.as_deref())?;
         if let (Some(from), Some(to)) = (
             filter.scheduled_date_from.as_deref(),
@@ -383,7 +382,8 @@ impl TaskService {
             let existing = task_repo::get(tx, id, true)?;
             existing.ensure_mutable_manual()?;
             let sort_order = task_repo::next_sort_order(tx, existing.scheduled_date.as_deref())?;
-            let duplicate = existing.duplicate_as_manual(new_task_id, sort_order, now_iso.clone())?;
+            let duplicate =
+                existing.duplicate_as_manual(new_task_id, sort_order, now_iso.clone())?;
             let saved = task_repo::insert_manual(tx, &duplicate)?;
 
             task_event_repo::insert(

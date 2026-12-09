@@ -3,7 +3,9 @@ import { NAV_ITEMS } from "./app/navigation/nav-items";
 import { AppProviders } from "./app/providers/AppProviders";
 import { CalendarPage } from "./features/calendar/CalendarPage";
 import { HabitsPage } from "./features/habits/HabitsPage";
+import { HistoryPage } from "./features/history/HistoryPage";
 import { InboxPage } from "./features/inbox/InboxPage";
+import { JournalPage } from "./features/journal/JournalPage";
 import { NotesPage } from "./features/notes/NotesPage";
 import { AreasPage } from "./features/organization/AreasPage";
 import { GoalsPage } from "./features/organization/GoalsPage";
@@ -51,6 +53,12 @@ function ActiveScreen() {
   }
   if (activeRoute === "notes") {
     return <NotesPage />;
+  }
+  if (activeRoute === "journal") {
+    return <JournalPage />;
+  }
+  if (activeRoute === "history") {
+    return <HistoryPage />;
   }
   if (activeRoute === "settings") {
     return <SettingsPage />;

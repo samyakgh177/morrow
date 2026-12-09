@@ -50,14 +50,18 @@ pub fn get(conn: &Connection, id: &str, include_deleted: bool) -> AppResult<Inbo
     let sql = if include_deleted {
         format!("SELECT {INBOX_SELECT_COLUMNS} FROM inbox_items WHERE id = ?1")
     } else {
-        format!("SELECT {INBOX_SELECT_COLUMNS} FROM inbox_items WHERE id = ?1 AND deleted_at IS NULL")
+        format!(
+            "SELECT {INBOX_SELECT_COLUMNS} FROM inbox_items WHERE id = ?1 AND deleted_at IS NULL"
+        )
     };
 
     let mut stmt = conn.prepare(&sql).map_err(map_sqlite_error)?;
     let raw = stmt
         .query_row(params![id], RawInboxRow::from_row)
         .map_err(|e| match e {
-            rusqlite::Error::QueryReturnedNoRows => AppError::NotFound("Inbox item not found.".into()),
+            rusqlite::Error::QueryReturnedNoRows => {
+                AppError::NotFound("Inbox item not found.".into())
+            }
             other => map_sqlite_error(other),
         })?;
 

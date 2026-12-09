@@ -1,13 +1,17 @@
 pub mod activity;
+pub mod backup;
 pub mod calendar;
 pub mod clock;
 pub mod error;
 pub mod habit;
+pub mod history;
 pub mod id;
 pub mod inbox;
+pub mod journal;
 pub mod note;
 pub mod organization;
 pub mod plan;
+pub mod plan_import;
 pub mod recurrence;
 pub mod rollover;
 pub mod settings;

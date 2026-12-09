@@ -19,6 +19,7 @@ pub enum ActivityEntityType {
     Plan,
     PlanEnrollment,
     PlanDaySession,
+    DailyReview,
 }
 
 impl ActivityEntityType {
@@ -36,6 +37,7 @@ impl ActivityEntityType {
             Self::Plan => "plan",
             Self::PlanEnrollment => "plan_enrollment",
             Self::PlanDaySession => "plan_day_session",
+            Self::DailyReview => "daily_review",
         }
     }
 
@@ -53,6 +55,7 @@ impl ActivityEntityType {
             "plan" => Ok(Self::Plan),
             "plan_enrollment" => Ok(Self::PlanEnrollment),
             "plan_day_session" => Ok(Self::PlanDaySession),
+            "daily_review" => Ok(Self::DailyReview),
             _ => Err(AppError::Validation(format!(
                 "Invalid activity entity type: {value}"
             ))),

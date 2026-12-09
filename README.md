@@ -2,8 +2,7 @@
 
 A local-first, offline-first personal productivity desktop application for macOS, built with **Tauri 2**, **React**, **TypeScript**, **Rust**, and **SQLite**.
 
-> **Project Status:** Milestone 1 (Foundation & Database Setup) Complete — Awaiting Milestone 2 Approval.  
-> The core Rust architecture, 26-table WAL-mode SQLite schema, migrations, typed `tauri-specta` IPC bindings, and calm React shell with Settings roundtrip are implemented. No product modules (Tasks, Habits, Calendar, Plans) have been implemented yet.
+> **Project Status:** Milestones 1–8 Complete; Milestone 9 (Import, History, Journal & Backups) Specified and Ready for Implementation.
 
 ---
 
@@ -21,7 +20,7 @@ Planned core areas:
 - **Areas, Goals, Milestones & Projects:** Structured long-term organization with derived progress.
 - **Structured Learning Plans:** Multi-day, multi-phase learning roadmaps with independent session progression and historical execution snapshots.
 - **Focus Timer & Time Tracking:** Restart-safe single global timer and non-overlapping manual time entries.
-- **History & Data Safety:** Immutable audit trails, portable JSON export/import, and safe online SQLite backups/restores.
+- **History, Journal & Data Safety:** Immutable audit trails, daily reflection, CSV/JSON plan export/import, and safe online SQLite backups/restores.
 
 ---
 

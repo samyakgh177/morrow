@@ -78,12 +78,11 @@ pub async fn pause_habit(
     expected_version: i32,
 ) -> Result<Habit, ErrorPayload> {
     let service = Arc::clone(&state.habit_service);
-    let updated = tauri::async_runtime::spawn_blocking(move || {
-        service.pause_habit(&id, expected_version)
-    })
-    .await
-    .map_err(|_| AppError::DbError(None).to_payload())?
-    .map_err(|e| e.to_payload())?;
+    let updated =
+        tauri::async_runtime::spawn_blocking(move || service.pause_habit(&id, expected_version))
+            .await
+            .map_err(|_| AppError::DbError(None).to_payload())?
+            .map_err(|e| e.to_payload())?;
     emit_habits_changed(&app);
     Ok(updated)
 }
@@ -96,12 +95,11 @@ pub async fn resume_habit(
     expected_version: i32,
 ) -> Result<Habit, ErrorPayload> {
     let service = Arc::clone(&state.habit_service);
-    let updated = tauri::async_runtime::spawn_blocking(move || {
-        service.resume_habit(&id, expected_version)
-    })
-    .await
-    .map_err(|_| AppError::DbError(None).to_payload())?
-    .map_err(|e| e.to_payload())?;
+    let updated =
+        tauri::async_runtime::spawn_blocking(move || service.resume_habit(&id, expected_version))
+            .await
+            .map_err(|_| AppError::DbError(None).to_payload())?
+            .map_err(|e| e.to_payload())?;
     emit_habits_changed(&app);
     Ok(updated)
 }
@@ -114,12 +112,11 @@ pub async fn archive_habit(
     expected_version: i32,
 ) -> Result<Habit, ErrorPayload> {
     let service = Arc::clone(&state.habit_service);
-    let updated = tauri::async_runtime::spawn_blocking(move || {
-        service.archive_habit(&id, expected_version)
-    })
-    .await
-    .map_err(|_| AppError::DbError(None).to_payload())?
-    .map_err(|e| e.to_payload())?;
+    let updated =
+        tauri::async_runtime::spawn_blocking(move || service.archive_habit(&id, expected_version))
+            .await
+            .map_err(|_| AppError::DbError(None).to_payload())?
+            .map_err(|e| e.to_payload())?;
     emit_habits_changed(&app);
     Ok(updated)
 }
@@ -132,12 +129,11 @@ pub async fn delete_habit(
     expected_version: i32,
 ) -> Result<Habit, ErrorPayload> {
     let service = Arc::clone(&state.habit_service);
-    let deleted = tauri::async_runtime::spawn_blocking(move || {
-        service.delete_habit(&id, expected_version)
-    })
-    .await
-    .map_err(|_| AppError::DbError(None).to_payload())?
-    .map_err(|e| e.to_payload())?;
+    let deleted =
+        tauri::async_runtime::spawn_blocking(move || service.delete_habit(&id, expected_version))
+            .await
+            .map_err(|_| AppError::DbError(None).to_payload())?
+            .map_err(|e| e.to_payload())?;
     emit_habits_changed(&app);
     Ok(deleted)
 }
@@ -150,12 +146,11 @@ pub async fn restore_habit(
     expected_version: i32,
 ) -> Result<Habit, ErrorPayload> {
     let service = Arc::clone(&state.habit_service);
-    let restored = tauri::async_runtime::spawn_blocking(move || {
-        service.restore_habit(&id, expected_version)
-    })
-    .await
-    .map_err(|_| AppError::DbError(None).to_payload())?
-    .map_err(|e| e.to_payload())?;
+    let restored =
+        tauri::async_runtime::spawn_blocking(move || service.restore_habit(&id, expected_version))
+            .await
+            .map_err(|_| AppError::DbError(None).to_payload())?
+            .map_err(|e| e.to_payload())?;
     emit_habits_changed(&app);
     Ok(restored)
 }

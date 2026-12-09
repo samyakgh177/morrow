@@ -87,10 +87,11 @@ pub async fn create_manual_time_log(
     input: CreateManualTimeLogInput,
 ) -> Result<TaskTimeLog, ErrorPayload> {
     let service = Arc::clone(&state.timer_service);
-    let created = tauri::async_runtime::spawn_blocking(move || service.create_manual_time_log(input))
-        .await
-        .map_err(|_| AppError::DbError(None).to_payload())?
-        .map_err(|e| e.to_payload())?;
+    let created =
+        tauri::async_runtime::spawn_blocking(move || service.create_manual_time_log(input))
+            .await
+            .map_err(|_| AppError::DbError(None).to_payload())?
+            .map_err(|e| e.to_payload())?;
     emit_timer_changed(&app, false);
     Ok(created)
 }
@@ -102,10 +103,11 @@ pub async fn update_manual_time_log(
     input: UpdateManualTimeLogInput,
 ) -> Result<TaskTimeLog, ErrorPayload> {
     let service = Arc::clone(&state.timer_service);
-    let updated = tauri::async_runtime::spawn_blocking(move || service.update_manual_time_log(input))
-        .await
-        .map_err(|_| AppError::DbError(None).to_payload())?
-        .map_err(|e| e.to_payload())?;
+    let updated =
+        tauri::async_runtime::spawn_blocking(move || service.update_manual_time_log(input))
+            .await
+            .map_err(|_| AppError::DbError(None).to_payload())?
+            .map_err(|e| e.to_payload())?;
     emit_timer_changed(&app, false);
     Ok(updated)
 }
@@ -118,10 +120,12 @@ pub async fn delete_manual_time_log(
     expected_version: i32,
 ) -> Result<(), ErrorPayload> {
     let service = Arc::clone(&state.timer_service);
-    tauri::async_runtime::spawn_blocking(move || service.delete_manual_time_log(&id, expected_version))
-        .await
-        .map_err(|_| AppError::DbError(None).to_payload())?
-        .map_err(|e| e.to_payload())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        service.delete_manual_time_log(&id, expected_version)
+    })
+    .await
+    .map_err(|_| AppError::DbError(None).to_payload())?
+    .map_err(|e| e.to_payload())?;
     emit_timer_changed(&app, false);
     Ok(())
 }

@@ -100,6 +100,7 @@ const sampleNote: Note_Serialize = {
   projectId: null,
   goalId: null,
   inboxItemId: "inb-2",
+  dailyReviewId: null,
   createdAt: "2026-05-10T09:05:00.000Z",
   updatedAt: "2026-05-10T09:05:00.000Z",
   deletedAt: null,

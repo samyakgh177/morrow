@@ -93,15 +93,21 @@ fn migrations_validate_and_create_all_26_tables_with_seeded_settings() {
         assert_eq!(tables, expected);
 
         let device_id: String = tx
-            .query_row("SELECT device_id FROM app_settings WHERE id = 1", [], |r| r.get(0))
+            .query_row("SELECT device_id FROM app_settings WHERE id = 1", [], |r| {
+                r.get(0)
+            })
             .unwrap();
         assert_ne!(device_id, "__PENDING_DEVICE_ID__");
         assert!(Uuid::parse_str(&device_id).is_ok());
 
-        let mode: String = tx.query_row("PRAGMA journal_mode", [], |r| r.get(0)).unwrap();
+        let mode: String = tx
+            .query_row("PRAGMA journal_mode", [], |r| r.get(0))
+            .unwrap();
         assert_eq!(mode.to_lowercase(), "wal");
 
-        let fk: i32 = tx.query_row("PRAGMA foreign_keys", [], |r| r.get(0)).unwrap();
+        let fk: i32 = tx
+            .query_row("PRAGMA foreign_keys", [], |r| r.get(0))
+            .unwrap();
         assert_eq!(fk, 1);
 
         let query_only: i32 = tx.query_row("PRAGMA query_only", [], |r| r.get(0)).unwrap();
@@ -119,12 +125,9 @@ fn read_blocks_writes_and_restores_writable_connection_state() {
 
     // Attempted mutation inside db.read must fail under PRAGMA query_only = ON
     let write_in_read: AppResult<()> = db.read(|tx| {
-        tx.execute(
-            "UPDATE app_settings SET theme = 'dark' WHERE id = 1",
-            [],
-        )
-        .map(|_| ())
-        .map_err(|_| AppError::DbError(None))
+        tx.execute("UPDATE app_settings SET theme = 'dark' WHERE id = 1", [])
+            .map(|_| ())
+            .map_err(|_| AppError::DbError(None))
     });
     assert!(write_in_read.is_err());
 
@@ -481,7 +484,10 @@ fn mutex_poisoning_and_unwinding_rollback_are_handled_explicitly() {
     assert!(matches!(read_after, Err(AppError::DbError(_))));
     let write_after = db.transaction(|tx| settings_repo::get(tx));
     assert!(matches!(write_after, Err(AppError::DbError(_))));
-    assert_eq!(read_after.unwrap_err().to_payload().code, ErrorCode::DbError);
+    assert_eq!(
+        read_after.unwrap_err().to_payload().code,
+        ErrorCode::DbError
+    );
 
     // Reopening the database on disk confirms the panicked transaction was rolled back cleanly
     let reopened = Database::open(dir.db_path()).expect("reopen clean db");
@@ -579,7 +585,10 @@ fn first_launch_and_reopen_via_app_state_initialize_preserve_timezone_and_settin
     {
         let state = AppState::initialize_with_timezone_detector(&dir_none.path, || None)
             .expect("AppState with None detector");
-        assert_eq!(state.settings_service.get_settings().unwrap().timezone, "UTC");
+        assert_eq!(
+            state.settings_service.get_settings().unwrap().timezone,
+            "UTC"
+        );
         assert_eq!(
             state.settings_service.get_clock_config().unwrap().timezone,
             UTC
@@ -864,9 +873,12 @@ fn activity_events_immutability_triggers_and_inbox_priority_check_work() {
 
     let delete_err = db
         .transaction(|tx| {
-            tx.execute("DELETE FROM activity_events WHERE id = ?1", params![event_id])
-                .map(|_| ())
-                .map_err(|e| AppError::Validation(e.to_string()))
+            tx.execute(
+                "DELETE FROM activity_events WHERE id = ?1",
+                params![event_id],
+            )
+            .map(|_| ())
+            .map_err(|e| AppError::Validation(e.to_string()))
         })
         .unwrap_err();
     assert!(delete_err.to_string().contains("immutable"));

@@ -6,6 +6,7 @@ import { z } from "zod";
 import { commands, type AppSettings } from "../../lib/bindings";
 import { getErrorMessage } from "../../lib/errors";
 import { queryKeys } from "../../lib/query-keys";
+import { BackupSection } from "./BackupSection";
 
 const settingsFormSchema = z.object({
   theme: z.enum(["dark", "light", "system"]),
@@ -22,6 +23,8 @@ const settingsFormSchema = z.object({
   askBeforeCarryForward: z.boolean(),
   showCompletedTasks: z.boolean(),
   showCancelledTasks: z.boolean(),
+  autoBackupEnabled: z.boolean(),
+  backupRetentionCount: z.number().int().min(1, "Retention count must be at least 1").max(365),
 });
 
 type SettingsFormValues = z.infer<typeof settingsFormSchema>;
@@ -40,6 +43,8 @@ function toFormValues(settings: AppSettings): SettingsFormValues {
     askBeforeCarryForward: settings.askBeforeCarryForward,
     showCompletedTasks: settings.showCompletedTasks,
     showCancelledTasks: settings.showCancelledTasks,
+    autoBackupEnabled: settings.autoBackupEnabled,
+    backupRetentionCount: settings.backupRetentionCount,
   };
 }
 
@@ -75,6 +80,8 @@ export function SettingsPage() {
       askBeforeCarryForward: false,
       showCompletedTasks: true,
       showCancelledTasks: false,
+      autoBackupEnabled: true,
+      backupRetentionCount: 10,
     },
   });
 
@@ -299,6 +306,44 @@ export function SettingsPage() {
           </div>
         </div>
 
+        <div className="space-y-4 border-t border-[var(--border-subtle)] pt-5">
+          <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+            Automatic Backups
+          </h2>
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <label className="flex items-start gap-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 text-sm">
+              <input
+                type="checkbox"
+                {...register("autoBackupEnabled")}
+                className="mt-1 h-4 w-4 rounded border-[var(--border-subtle)] accent-[var(--accent)]"
+              />
+              <span>
+                <span className="block font-medium">Automatic daily backup</span>
+                <span className="block text-xs text-[var(--text-secondary)]">
+                  Runs once per logical day when Morrow launches.
+                </span>
+              </span>
+            </label>
+
+            <label className="flex flex-col gap-1.5 text-sm">
+              <span className="font-medium">Scheduled Backup Retention Count</span>
+              <input
+                type="number"
+                min={1}
+                max={365}
+                {...register("backupRetentionCount", { valueAsNumber: true })}
+                className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-sm"
+              />
+              {errors.backupRetentionCount && (
+                <span className="text-xs text-red-600 dark:text-red-400">
+                  {errors.backupRetentionCount.message}
+                </span>
+              )}
+            </label>
+          </div>
+        </div>
+
         {mutationErrorMessage && (
           <div
             role="alert"
@@ -330,6 +375,8 @@ export function SettingsPage() {
           </button>
         </div>
       </form>
+
+      <BackupSection />
     </section>
   );
 }

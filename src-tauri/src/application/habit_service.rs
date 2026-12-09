@@ -248,11 +248,7 @@ impl HabitService {
     pub fn list_habit_activity(&self, habit_id: &str) -> AppResult<Vec<ActivityEvent>> {
         self.db.read(|tx| {
             let _ = habit_repo::get_habit(tx, habit_id, true)?;
-            activity_event_repo::list_for_entity(
-                tx,
-                ActivityEntityType::Habit.as_str(),
-                habit_id,
-            )
+            activity_event_repo::list_for_entity(tx, ActivityEntityType::Habit.as_str(), habit_id)
         })
     }
 
@@ -350,9 +346,7 @@ impl HabitService {
             let existing = habit_repo::get_habit_log(tx, id, true)?;
 
             if existing.deleted_at.is_some() {
-                return Err(AppError::Validation(
-                    "Habit log is already deleted.".into(),
-                ));
+                return Err(AppError::Validation("Habit log is already deleted.".into()));
             }
             if existing.version != expected_version {
                 return Err(AppError::Validation(
@@ -424,7 +418,10 @@ impl HabitService {
             let mut out = Vec::new();
             for habit in habits {
                 if habit.start_date > date_str
-                    || habit.end_date.as_deref().is_some_and(|e| e < date_str.as_str())
+                    || habit
+                        .end_date
+                        .as_deref()
+                        .is_some_and(|e| e < date_str.as_str())
                 {
                     continue;
                 }

@@ -244,8 +244,7 @@ impl InboxService {
                 Some(override_date) => validate_optional_date(override_date.as_deref())?,
                 None => validate_optional_date(existing.scheduled_date.as_deref())?,
             };
-            let sort_order =
-                task_repo::next_sort_order(tx, resolved_scheduled_date.as_deref())?;
+            let sort_order = task_repo::next_sort_order(tx, resolved_scheduled_date.as_deref())?;
 
             let create_task_input = CreateTaskInput {
                 title: input.title.unwrap_or_else(|| existing.title.clone()),
@@ -353,6 +352,7 @@ impl InboxService {
                     project_id: None,
                     goal_id: None,
                     inbox_item_id: Some(existing.id.clone()),
+                    daily_review_id: None,
                 },
                 now_iso.clone(),
             )?;

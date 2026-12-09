@@ -1,6 +1,8 @@
 pub mod activity_event_repo;
 pub mod calendar_repo;
+pub mod daily_review_repo;
 pub mod habit_repo;
+pub mod history_repo;
 pub mod inbox_repo;
 pub mod note_repo;
 pub mod organization_repo;

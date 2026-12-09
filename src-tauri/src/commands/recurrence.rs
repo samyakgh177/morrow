@@ -188,11 +188,10 @@ pub async fn update_recurring_occurrence(
     input: UpdateRecurringOccurrenceInput,
 ) -> Result<TaskExecution, ErrorPayload> {
     let service = Arc::clone(&state.recurrence_service);
-    let updated =
-        tauri::async_runtime::spawn_blocking(move || service.update_occurrence(input))
-            .await
-            .map_err(|_| AppError::DbError(None).to_payload())?
-            .map_err(|e| e.to_payload())?;
+    let updated = tauri::async_runtime::spawn_blocking(move || service.update_occurrence(input))
+        .await
+        .map_err(|_| AppError::DbError(None).to_payload())?
+        .map_err(|e| e.to_payload())?;
     emit_recurrence_changed(&app, true, false);
     Ok(updated)
 }

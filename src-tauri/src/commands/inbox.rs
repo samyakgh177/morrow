@@ -8,8 +8,8 @@ use crate::commands::events::{DataChanged, DataDomain};
 use crate::domain::activity::ActivityEvent;
 use crate::domain::error::{AppError, ErrorPayload};
 use crate::domain::inbox::{
-    ConvertInboxToNoteInput, ConvertInboxToTaskInput, CreateInboxItemInput, InboxFilter,
-    InboxItem, InboxToNoteResult, InboxToTaskResult, UpdateInboxItemInput,
+    ConvertInboxToNoteInput, ConvertInboxToTaskInput, CreateInboxItemInput, InboxFilter, InboxItem,
+    InboxToNoteResult, InboxToTaskResult, UpdateInboxItemInput,
 };
 
 fn emit_inbox_changed(app: &AppHandle, extra: Option<DataDomain>) {

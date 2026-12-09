@@ -44,6 +44,17 @@ export type PlanModalState =
   | { mode: "create" }
   | { mode: "edit"; plan: Plan };
 
+export interface JournalReflectionDraft {
+  wentWell: string;
+  toImprove: string;
+  notes: string;
+}
+
+export interface JournalNoteDraft {
+  title: string;
+  body: string;
+}
+
 interface UiState {
   activeRoute: NavRouteId;
   sidebarCollapsed: boolean;
@@ -69,6 +80,10 @@ interface UiState {
   planSessionId: string | null;
   rolloverRunning: boolean;
   rolloverError: string | null;
+  journalSelectedDate: string;
+  journalReflectionDraftsByDate: Record<string, JournalReflectionDraft>;
+  journalNoteDraftsById: Record<string, JournalNoteDraft>;
+  journalEditingNoteId: string | null;
   setActiveRoute: (route: NavRouteId) => void;
   toggleSidebar: () => void;
   openQuickCapture: () => void;
@@ -112,6 +127,12 @@ interface UiState {
   openPlanSession: (sessionId: string) => void;
   closePlanSession: () => void;
   setRolloverStatus: (status: { isRunning: boolean; error: string | null }) => void;
+  setJournalSelectedDate: (date: string) => void;
+  setJournalReflectionDraft: (date: string, draft: JournalReflectionDraft) => void;
+  clearJournalReflectionDraftIfUnchanged: (date: string, submitted: JournalReflectionDraft) => void;
+  setJournalNoteDraft: (noteId: string, draft: JournalNoteDraft) => void;
+  clearJournalNoteDraftIfUnchanged: (noteId: string, submitted: JournalNoteDraft) => boolean;
+  setJournalEditingNoteId: (noteId: string | null) => void;
 }
 
 function hasOtherModalOpen(
@@ -192,7 +213,60 @@ export const useUiStore = create<UiState>((set) => ({
   planSessionId: null,
   rolloverRunning: false,
   rolloverError: null,
+  journalSelectedDate: "",
+  journalReflectionDraftsByDate: {},
+  journalNoteDraftsById: {},
+  journalEditingNoteId: null,
   setActiveRoute: (activeRoute) => set({ activeRoute }),
+  setJournalSelectedDate: (journalSelectedDate) => set({ journalSelectedDate }),
+  setJournalReflectionDraft: (date, draft) =>
+    set((state) => ({
+      journalReflectionDraftsByDate: {
+        ...state.journalReflectionDraftsByDate,
+        [date]: draft,
+      },
+    })),
+  clearJournalReflectionDraftIfUnchanged: (date, submitted) =>
+    set((state) => {
+      const cur = state.journalReflectionDraftsByDate[date];
+      if (
+        !cur ||
+        cur.wentWell !== submitted.wentWell ||
+        cur.toImprove !== submitted.toImprove ||
+        cur.notes !== submitted.notes
+      ) {
+        return state;
+      }
+      const next = { ...state.journalReflectionDraftsByDate };
+      delete next[date];
+      return { journalReflectionDraftsByDate: next };
+    }),
+  setJournalNoteDraft: (noteId, draft) =>
+    set((state) => ({
+      journalNoteDraftsById: {
+        ...state.journalNoteDraftsById,
+        [noteId]: draft,
+      },
+    })),
+  clearJournalNoteDraftIfUnchanged: (noteId, submitted) => {
+    let cleared = false;
+    set((state) => {
+      const cur = state.journalNoteDraftsById[noteId];
+      if (!cur) {
+        cleared = true;
+        return state;
+      }
+      if (cur.title !== submitted.title || cur.body !== submitted.body) {
+        return state;
+      }
+      cleared = true;
+      const next = { ...state.journalNoteDraftsById };
+      delete next[noteId];
+      return { journalNoteDraftsById: next };
+    });
+    return cleared;
+  },
+  setJournalEditingNoteId: (journalEditingNoteId) => set({ journalEditingNoteId }),
   toggleSidebar: () => set((state) => ({ sidebarCollapsed: !state.sidebarCollapsed })),
   openQuickCapture: () =>
     set((state) => {

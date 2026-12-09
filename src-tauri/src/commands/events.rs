@@ -17,8 +17,31 @@ pub enum DataDomain {
     Projects,
     Plans,
     Timer,
+    Journal,
     History,
     Settings,
+}
+
+impl DataDomain {
+    pub fn all() -> Vec<Self> {
+        vec![
+            Self::Tasks,
+            Self::Recurrence,
+            Self::Habits,
+            Self::Calendar,
+            Self::Inbox,
+            Self::Notes,
+            Self::Areas,
+            Self::Goals,
+            Self::Milestones,
+            Self::Projects,
+            Self::Plans,
+            Self::Timer,
+            Self::Journal,
+            Self::History,
+            Self::Settings,
+        ]
+    }
 }
 
 /// Emitted after every committed backend mutation so frontend queries invalidate cleanly.

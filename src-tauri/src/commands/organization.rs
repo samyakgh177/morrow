@@ -376,11 +376,12 @@ pub async fn link_goal_project(
     project_id: String,
 ) -> Result<GoalWithDetails, ErrorPayload> {
     let service = Arc::clone(&state.organization_service);
-    let updated =
-        tauri::async_runtime::spawn_blocking(move || service.link_goal_project(&goal_id, &project_id))
-            .await
-            .map_err(|_| AppError::DbError(None).to_payload())?
-            .map_err(|e| e.to_payload())?;
+    let updated = tauri::async_runtime::spawn_blocking(move || {
+        service.link_goal_project(&goal_id, &project_id)
+    })
+    .await
+    .map_err(|_| AppError::DbError(None).to_payload())?
+    .map_err(|e| e.to_payload())?;
     emit_domains(&app, vec![DataDomain::Goals, DataDomain::Projects]);
     Ok(updated)
 }

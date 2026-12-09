@@ -1,6 +1,6 @@
 # Product Specification — Morrow
 
-**Status:** Pre-Implementation Specification (Gate 0 review ready; no code or migrations started)  
+**Status:** M1–M8 Implemented; M9 Specified (Ready for Implementation)
 **Target Platform:** macOS desktop first  
 **Data Strategy:** Local-first, offline-first, single-device initially  
 
@@ -42,7 +42,7 @@
 - **History & Journal:**
   - **History:** Full cross-entity chronological operational audit view of past days (completed/unfinished tasks, carried-forward items, missed/skipped recurrences, habit logs, calendar events, time tracked, and daily reviews).
   - **Journal:** Focused daily reflection view centered on `daily_reviews` (*What went well?*, *What should change?*, reflection notes) and linked Markdown notes per logical day.
-- **Settings & Data Safety:** Logical-day boundary configuration (default `04:00` local time), themes, online SQLite backup/restore, and portable JSON export/import.
+- **Settings & Data Safety:** Logical-day boundary configuration (default `04:00` local time), themes, online SQLite backup/restore (manual, scheduled daily, pre-migration, pre-import, pre-restore), and CSV/JSON learning-plan import/export.
 
 ### 2.2 Explicitly Out of Scope Initially (Confirmed)
 
@@ -142,7 +142,7 @@ The **Today** landing screen surfaces:
 ### 3.8 Areas, Goals, Milestones & Projects
 
 - **Areas of Life:** Ongoing life domains (e.g., Career, Health, Learning) with name, description, colour, icon, sort order, and `active`/`archived` status. Archiving preserves linked history.
-- **Goals:** Outcomes with status (`not_started`, `active`, `completed`, `paused`, `abandoned`), optional area, start/target dates, and derived progress via one of four explicit modes: `milestones`, `project_based`, `numeric`, or `manual`.
+- **Goals:** Outcomes with status (`not_started`, `active`, `completed`, `paused`, `abandoned`), optional area, start/target dates, and derived progress via one of four explicit modes: `milestones`, `project_based` (equal-weight `completed / eligible` linked projects, excluding archived/soft-deleted), `numeric`, or `manual`.
 - **Milestones:** Ordered checkpoints (`todo`, `in_progress`, `done`, `cancelled`) belonging to a goal.
 - **Projects:** Collections of related work (`planned`, `active`, `on_hold`, `completed`, `archived`) with priority, dates, optional area, and optional many-to-many links to goals (`goal_projects`). Projects can exist independently of goals.
 
@@ -153,7 +153,7 @@ The **Today** landing screen surfaces:
 - **Independent progression:** Multiple plans can be active concurrently. Advancing to the next plan day happens only when the current session is closed and the user explicitly advances—missed calendar days do not advance the plan.
 - **Open session task visibility:** Unfinished learning-plan tasks remain associated with their original plan day inside the active **Plan Session** panel and do **not** automatically appear in **Today** across subsequent days.
 - **Snapshot isolation:** Generated plan task occurrences snapshot title, description, plan name, day number, phase title, priority, planned times, and estimate. Plan edits (`update plan only` or `update plan and current open session`) never rewrite past execution snapshots.
-- **Import/Export:** CSV and JSON plan import with preview/validation, plus export.
+- **Import/Export:** Flat row-per-task CSV (with JSON-array `resources` cells) and versioned JSON (`schemaVersion: 1`) plan import/export. Imports preview parsed curriculum, report line-numbered CSV and JSON validation errors, detect duplicate titles (allowing copy with editable title or cancel, never overwriting), default imported plans to `draft`, and create a `pre-import` backup before transactional commit.
 
 ### 3.10 Focus Timer & Time Tracking
 
@@ -164,15 +164,12 @@ The **Today** landing screen surfaces:
 
 ### 3.11 History, Journal & Data Safety
 
-- **History view:** Full operational archive by date showing completed tasks, unfinished tasks, carried-forward tasks, missed/skipped recurring occurrences, habit logs, calendar events, time tracked, and daily reviews.
-- **Journal view:** Focused reflection view centered on `daily_reviews` (*What went well?*, *What should change?*, reflection notes) and linked Markdown notes per logical date (`YYYY-MM-DD`).
-- **Backup & Restore:** Manual and automatic online SQLite backups (plus pre-migration, pre-import, pre-restore backups) with integrity verification, safe replacement, and portable JSON export/import.
+- **History view:** Read-only operational archive answering *"What happened in Morrow?"*—chronological, bounded-date timeline with domain/status filters, pagination, deduplicated events (completed/unfinished/carried-forward tasks, missed/skipped recurring occurrences, habit logs, plan enrollments & sessions with preserved snapshots, calendar events, time tracked, daily reviews, and `activity_events`), and navigation to source views.
+- **Journal view:** Personal reflection workspace answering *"What did I think, reflect on, and write about?"*—centered on `daily_reviews` (*What went well?*, *What could be improved?*, reflection notes) per logical date (`YYYY-MM-DD`, defaulting to `logicalToday`), with linked Markdown notes (create, link, unlink without deleting notes, preserved if a review is deleted).
+- **Backup & Restore:** Manual (`manual-*`), once-per-logical-day scheduled launch (`auto-*`), `pre-migration-*`, `pre-import-*`, and `pre-restore-*` online SQLite backups in `app_data_dir/backups/`. Manual backups are never auto-deleted; automatic categories use bounded retention. Restore validates SQLite integrity and schema compatibility, warns on active timers/in-progress work, creates a `pre-restore` backup, and replaces the live database safely under lock. Full-workspace portable JSON export/import is deferred.
 
 ---
 
-## 4. Non-Blocking Downstream Items
+## 4. Resolved Downstream Items
 
-No unresolved product decisions block Milestone 1. Downstream details tracked in [docs/DECISIONS.md](./DECISIONS.md) (`Q-001`–`Q-003`):
-- Exact CSV/JSON plan import column specification (Milestone 8–9).
-- `project_based` goal progress calculation weighting (Milestone 7).
-- Default automatic backup interval cadence (Milestone 9).
+Previously open items (`Q-001`–`Q-003`) are resolved in [docs/DECISIONS.md](./DECISIONS.md) (`D-029`–`D-035`) and [docs/M9_PLAN.md](./M9_PLAN.md).

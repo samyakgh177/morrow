@@ -54,7 +54,9 @@ impl TimeFormat {
         match value {
             "12h" => Ok(Self::TwelveHour),
             "24h" => Ok(Self::TwentyFourHour),
-            _ => Err(AppError::Validation(format!("Invalid time format: {value}"))),
+            _ => Err(AppError::Validation(format!(
+                "Invalid time format: {value}"
+            ))),
         }
     }
 }
@@ -286,10 +288,9 @@ pub struct UpdateSettingsInput {
 impl AppSettings {
     /// Extracts a validated `ClockConfig` snapshot from persisted settings.
     pub fn clock_config(&self) -> AppResult<ClockConfig> {
-        let timezone = self
-            .timezone
-            .parse::<Tz>()
-            .map_err(|_| AppError::Validation("Timezone must be a valid IANA identifier.".into()))?;
+        let timezone = self.timezone.parse::<Tz>().map_err(|_| {
+            AppError::Validation("Timezone must be a valid IANA identifier.".into())
+        })?;
         let day_start_time = validate_hh_mm(&self.day_start_time)?;
         Ok(ClockConfig {
             timezone,
@@ -298,7 +299,11 @@ impl AppSettings {
     }
 
     /// Applies validated settings updates and returns the updated entity.
-    pub fn apply_update(mut self, input: UpdateSettingsInput, now_utc_iso: String) -> AppResult<Self> {
+    pub fn apply_update(
+        mut self,
+        input: UpdateSettingsInput,
+        now_utc_iso: String,
+    ) -> AppResult<Self> {
         if let Some(theme) = input.theme {
             self.theme = theme;
         }
@@ -309,9 +314,9 @@ impl AppSettings {
             self.week_starts_on = week_starts_on;
         }
         if let Some(timezone) = input.timezone {
-            timezone
-                .parse::<Tz>()
-                .map_err(|_| AppError::Validation("Timezone must be a valid IANA identifier.".into()))?;
+            timezone.parse::<Tz>().map_err(|_| {
+                AppError::Validation("Timezone must be a valid IANA identifier.".into())
+            })?;
             self.timezone = timezone;
         }
         if let Some(day_start_time) = input.day_start_time {
@@ -431,12 +436,19 @@ mod tests {
             timezone: Some("Mars/Olympus".into()),
             ..Default::default()
         };
-        assert!(s.clone().apply_update(bad_tz, "2026-12-09T01:00:00.000Z".into()).is_err());
+        assert!(
+            s.clone()
+                .apply_update(bad_tz, "2026-12-09T01:00:00.000Z".into())
+                .is_err()
+        );
 
         let bad_time = UpdateSettingsInput {
             day_start_time: Some("25:00".into()),
             ..Default::default()
         };
-        assert!(s.apply_update(bad_time, "2026-12-09T01:00:00.000Z".into()).is_err());
+        assert!(
+            s.apply_update(bad_time, "2026-12-09T01:00:00.000Z".into())
+                .is_err()
+        );
     }
 }

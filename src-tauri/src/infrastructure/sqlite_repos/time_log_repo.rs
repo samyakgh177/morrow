@@ -206,7 +206,14 @@ pub fn stop_timer(
                AND end_at IS NULL
                AND deleted_at IS NULL
                AND version = ?6",
-            params![end_at, duration_seconds, note, updated_at, id, expected_version],
+            params![
+                end_at,
+                duration_seconds,
+                note,
+                updated_at,
+                id,
+                expected_version
+            ],
         )
         .map_err(map_sqlite_error)?;
 
@@ -308,8 +315,9 @@ pub fn sum_closed_seconds_for_task(conn: &Connection, task_execution_id: &str) -
             |r| r.get(0),
         )
         .map_err(map_sqlite_error)?;
-    i32::try_from(total)
-        .map_err(|_| AppError::Validation("Accumulated task duration exceeds supported range.".into()))
+    i32::try_from(total).map_err(|_| {
+        AppError::Validation("Accumulated task duration exceeds supported range.".into())
+    })
 }
 
 /// Lists all non-deleted time logs for a task execution in reverse chronological order.

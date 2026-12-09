@@ -7,7 +7,7 @@ use crate::infrastructure::error_map::map_sqlite_error;
 
 const NOTE_SELECT_COLUMNS: &str = "
     id, title, body, status, is_pinned,
-    area_id, project_id, goal_id, inbox_item_id,
+    area_id, project_id, goal_id, inbox_item_id, daily_review_id,
     created_at, updated_at, deleted_at, version
 ";
 
@@ -16,9 +16,9 @@ pub fn insert(tx: &Transaction<'_>, note: &Note) -> AppResult<Note> {
     tx.execute(
         "INSERT INTO notes (
             id, title, body, status, is_pinned,
-            area_id, project_id, goal_id, inbox_item_id,
+            area_id, project_id, goal_id, inbox_item_id, daily_review_id,
             created_at, updated_at, deleted_at, version
-        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
         params![
             note.id,
             note.title,
@@ -29,6 +29,7 @@ pub fn insert(tx: &Transaction<'_>, note: &Note) -> AppResult<Note> {
             note.project_id,
             note.goal_id,
             note.inbox_item_id,
+            note.daily_review_id,
             note.created_at,
             note.updated_at,
             note.deleted_at,
@@ -74,6 +75,13 @@ pub fn list(conn: &Connection, filter: &NoteFilter) -> AppResult<Vec<Note>> {
     if let Some(is_pinned) = filter.is_pinned {
         clauses.push("is_pinned = ?");
         values.push(Value::Integer(i64::from(i32::from(is_pinned))));
+    }
+    if let Some(ref review_id) = filter.daily_review_id {
+        let trimmed = review_id.trim();
+        if !trimmed.is_empty() {
+            clauses.push("daily_review_id = ?");
+            values.push(Value::Text(trimmed.to_string()));
+        }
     }
     if let Some(ref query) = filter.search {
         let trimmed = query.trim();
@@ -199,6 +207,42 @@ pub fn restore(
     get(tx, id, false)
 }
 
+/// Links an active note to a daily review with optimistic `version = version + 1`.
+pub fn set_daily_review_link(
+    tx: &Transaction<'_>,
+    note_id: &str,
+    daily_review_id: Option<&str>,
+    expected_version: i32,
+    updated_at: &str,
+) -> AppResult<Note> {
+    let affected = tx
+        .execute(
+            "UPDATE notes
+             SET daily_review_id = ?1, updated_at = ?2, version = version + 1
+             WHERE id = ?3 AND deleted_at IS NULL AND version = ?4",
+            params![daily_review_id, updated_at, note_id, expected_version],
+        )
+        .map_err(map_sqlite_error)?;
+
+    if affected == 0 {
+        return Err(AppError::Validation(
+            "Note could not be updated (missing, deleted, or modified concurrently).".into(),
+        ));
+    }
+
+    get(tx, note_id, false)
+}
+
+/// Clears `daily_review_id` on all active notes linked to `review_id` without deleting them.
+pub fn clear_daily_review_links(tx: &Transaction<'_>, review_id: &str) -> AppResult<()> {
+    tx.execute(
+        "UPDATE notes SET daily_review_id = NULL WHERE daily_review_id = ?1",
+        params![review_id],
+    )
+    .map_err(map_sqlite_error)?;
+    Ok(())
+}
+
 struct RawNoteRow {
     id: String,
     title: String,
@@ -209,6 +253,7 @@ struct RawNoteRow {
     project_id: Option<String>,
     goal_id: Option<String>,
     inbox_item_id: Option<String>,
+    daily_review_id: Option<String>,
     created_at: String,
     updated_at: String,
     deleted_at: Option<String>,
@@ -227,10 +272,11 @@ impl RawNoteRow {
             project_id: r.get(6)?,
             goal_id: r.get(7)?,
             inbox_item_id: r.get(8)?,
-            created_at: r.get(9)?,
-            updated_at: r.get(10)?,
-            deleted_at: r.get(11)?,
-            version: r.get(12)?,
+            daily_review_id: r.get(9)?,
+            created_at: r.get(10)?,
+            updated_at: r.get(11)?,
+            deleted_at: r.get(12)?,
+            version: r.get(13)?,
         })
     }
 
@@ -245,6 +291,7 @@ impl RawNoteRow {
             project_id: self.project_id,
             goal_id: self.goal_id,
             inbox_item_id: self.inbox_item_id,
+            daily_review_id: self.daily_review_id,
             created_at: self.created_at,
             updated_at: self.updated_at,
             deleted_at: self.deleted_at,

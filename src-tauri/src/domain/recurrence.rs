@@ -294,9 +294,8 @@ pub struct OccurrenceStatusOutcome {
 }
 
 pub fn parse_date(raw: &str, field: &str) -> AppResult<NaiveDate> {
-    NaiveDate::parse_from_str(raw.trim(), "%Y-%m-%d").map_err(|_| {
-        AppError::Validation(format!("Invalid {field} '{raw}'. Expected YYYY-MM-DD."))
-    })
+    NaiveDate::parse_from_str(raw.trim(), "%Y-%m-%d")
+        .map_err(|_| AppError::Validation(format!("Invalid {field} '{raw}'. Expected YYYY-MM-DD.")))
 }
 
 pub fn validate_timezone(raw: &str) -> AppResult<Tz> {
@@ -595,14 +594,13 @@ pub fn expand_rule_range(
             } else {
                 // Daily with weekday filter: compute ordinal in O(1) per week.
                 let start_monday = week_monday(start_date);
-                let first_week_days_matching_before_start = (0..start_date
-                    .weekday()
-                    .num_days_from_monday())
-                    .filter(|&d| {
-                        let wd = (start_monday + Duration::days(i64::from(d))).weekday();
-                        weekdays.contains(&wd)
-                    })
-                    .count() as i64;
+                let first_week_days_matching_before_start =
+                    (0..start_date.weekday().num_days_from_monday())
+                        .filter(|&d| {
+                            let wd = (start_monday + Duration::days(i64::from(d))).weekday();
+                            weekdays.contains(&wd)
+                        })
+                        .count() as i64;
                 let per_week = weekdays.len() as i64;
 
                 let mut cur = effective_start;
@@ -616,8 +614,9 @@ pub fn expand_rule_range(
                                 weekdays.contains(&wd)
                             })
                             .count() as i64;
-                        let ord64 =
-                            weeks_since * per_week + in_cur_week_before - first_week_days_matching_before_start + 1;
+                        let ord64 = weeks_since * per_week + in_cur_week_before
+                            - first_week_days_matching_before_start
+                            + 1;
                         let ordinal = i32::try_from(ord64).unwrap_or(i32::MAX);
                         if let Some(max) = max_occ
                             && ordinal > max

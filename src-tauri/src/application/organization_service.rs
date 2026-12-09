@@ -123,11 +123,13 @@ impl OrganizationService {
     }
 
     pub fn get_area(&self, id: &str) -> AppResult<Area> {
-        self.db.read(|tx| organization_repo::get_area(tx, id, false))
+        self.db
+            .read(|tx| organization_repo::get_area(tx, id, false))
     }
 
     pub fn list_areas(&self, filter: AreaFilter) -> AppResult<Vec<Area>> {
-        self.db.read(|tx| organization_repo::list_areas(tx, &filter))
+        self.db
+            .read(|tx| organization_repo::list_areas(tx, &filter))
     }
 
     pub fn update_area(&self, input: UpdateAreaInput) -> AppResult<Area> {
@@ -396,9 +398,8 @@ impl OrganizationService {
         goal_id: &str,
         include_deleted: bool,
     ) -> AppResult<Vec<Milestone>> {
-        self.db.read(|tx| {
-            organization_repo::list_milestones_for_goal(tx, goal_id, include_deleted)
-        })
+        self.db
+            .read(|tx| organization_repo::list_milestones_for_goal(tx, goal_id, include_deleted))
     }
 
     pub fn update_milestone(&self, input: UpdateMilestoneInput) -> AppResult<Milestone> {
@@ -607,7 +608,11 @@ impl OrganizationService {
         })
     }
 
-    pub fn restore_project(&self, id: &str, expected_version: i32) -> AppResult<ProjectWithDetails> {
+    pub fn restore_project(
+        &self,
+        id: &str,
+        expected_version: i32,
+    ) -> AppResult<ProjectWithDetails> {
         self.db.transaction(|tx| {
             let now_iso = self.clock.now_utc_iso();
             let device_id = settings_repo::get(tx)?.device_id;
@@ -620,8 +625,7 @@ impl OrganizationService {
                     "Project was modified concurrently.".into(),
                 ));
             }
-            let restored =
-                organization_repo::restore_project(tx, id, expected_version, &now_iso)?;
+            let restored = organization_repo::restore_project(tx, id, expected_version, &now_iso)?;
             self.record_activity(
                 tx,
                 ActivityEntityType::Project,
@@ -641,8 +645,7 @@ impl OrganizationService {
             let now_iso = self.clock.now_utc_iso();
             let device_id = settings_repo::get(tx)?.device_id;
             validate_relationship_targets(tx, None, Some(project_id), Some(goal_id))?;
-            let inserted =
-                organization_repo::link_goal_project(tx, goal_id, project_id, &now_iso)?;
+            let inserted = organization_repo::link_goal_project(tx, goal_id, project_id, &now_iso)?;
             if inserted {
                 self.record_activity(
                     tx,
@@ -711,8 +714,7 @@ impl OrganizationService {
         entity_type: ActivityEntityType,
         entity_id: &str,
     ) -> AppResult<Vec<ActivityEvent>> {
-        self.db.read(|tx| {
-            activity_event_repo::list_for_entity(tx, entity_type.as_str(), entity_id)
-        })
+        self.db
+            .read(|tx| activity_event_repo::list_for_entity(tx, entity_type.as_str(), entity_id))
     }
 }

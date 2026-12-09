@@ -25,10 +25,11 @@ pub async fn create_calendar_event(
     input: CreateCalendarEventInput,
 ) -> Result<CalendarEvent, ErrorPayload> {
     let service = Arc::clone(&state.calendar_service);
-    let created = tauri::async_runtime::spawn_blocking(move || service.create_calendar_event(input))
-        .await
-        .map_err(|_| AppError::DbError(None).to_payload())?
-        .map_err(|e| e.to_payload())?;
+    let created =
+        tauri::async_runtime::spawn_blocking(move || service.create_calendar_event(input))
+            .await
+            .map_err(|_| AppError::DbError(None).to_payload())?
+            .map_err(|e| e.to_payload())?;
     emit_calendar_changed(&app);
     Ok(created)
 }
@@ -64,10 +65,11 @@ pub async fn update_calendar_event(
     input: UpdateCalendarEventInput,
 ) -> Result<CalendarEvent, ErrorPayload> {
     let service = Arc::clone(&state.calendar_service);
-    let updated = tauri::async_runtime::spawn_blocking(move || service.update_calendar_event(input))
-        .await
-        .map_err(|_| AppError::DbError(None).to_payload())?
-        .map_err(|e| e.to_payload())?;
+    let updated =
+        tauri::async_runtime::spawn_blocking(move || service.update_calendar_event(input))
+            .await
+            .map_err(|_| AppError::DbError(None).to_payload())?
+            .map_err(|e| e.to_payload())?;
     emit_calendar_changed(&app);
     Ok(updated)
 }

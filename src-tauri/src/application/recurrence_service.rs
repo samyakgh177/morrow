@@ -391,12 +391,7 @@ impl RecurrenceService {
             cutoff_date,
         )?;
         for occ in occurrences {
-            recurrence_repo::soft_delete_recurring_occurrence(
-                tx,
-                &occ.id,
-                occ.version,
-                now_iso,
-            )?;
+            recurrence_repo::soft_delete_recurring_occurrence(tx, &occ.id, occ.version, now_iso)?;
             task_event_repo::insert(
                 tx,
                 &TaskEvent {
@@ -476,7 +471,10 @@ impl RecurrenceService {
                     occ.cancelled_at = Some(now_iso.clone());
                     occ.completed_at = None;
                 }
-                TaskStatus::Todo | TaskStatus::InProgress | TaskStatus::Missed | TaskStatus::Skipped => {
+                TaskStatus::Todo
+                | TaskStatus::InProgress
+                | TaskStatus::Missed
+                | TaskStatus::Skipped => {
                     occ.completed_at = None;
                     occ.cancelled_at = None;
                 }
@@ -552,7 +550,8 @@ impl RecurrenceService {
         self.db.transaction(|tx| {
             let now_iso = format_utc_ms(self.clock.now_utc());
             let settings = settings_repo::get(tx)?;
-            let restored = recurrence_repo::restore_recurring_occurrence(tx, occurrence_id, &now_iso)?;
+            let restored =
+                recurrence_repo::restore_recurring_occurrence(tx, occurrence_id, &now_iso)?;
             task_event_repo::insert(
                 tx,
                 &TaskEvent {
@@ -685,7 +684,10 @@ impl RecurrenceService {
 
     /// `this_and_future` and `entire_series_future_only` edits, preserving all occurrences
     /// before the anchor, all non-`todo` occurrences, and all `todo` occurrences with any `task_time_logs` row.
-    pub fn update_series(&self, input: UpdateRecurringSeriesInput) -> AppResult<RecurringSeriesView> {
+    pub fn update_series(
+        &self,
+        input: UpdateRecurringSeriesInput,
+    ) -> AppResult<RecurringSeriesView> {
         if input.scope == RecurrenceEditScope::ThisOccurrenceOnly {
             return Err(AppError::Validation(
                 "Use update_occurrence for this_occurrence_only edits.".into(),
@@ -1012,8 +1014,7 @@ impl RecurrenceService {
 
         // Phase B: Future rolling horizon [rule_logical_today, rule_logical_today + horizon_days - 1].
         let horizon_end = rule_logical_today + Duration::days(horizon_days - 1);
-        let future_dates =
-            expand_rule_range(&series.rule, rule_logical_today, horizon_end, None)?;
+        let future_dates = expand_rule_range(&series.rule, rule_logical_today, horizon_end, None)?;
         for (date, _) in future_dates {
             let date_str = date.format("%Y-%m-%d").to_string();
             if self.insert_occurrence_and_event_in_tx(

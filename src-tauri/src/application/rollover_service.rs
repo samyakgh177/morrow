@@ -8,9 +8,9 @@ use crate::domain::clock::{Clock, format_utc_ms};
 use crate::domain::error::{AppError, AppResult};
 use crate::domain::id::IdGenerator;
 use crate::domain::rollover::{
-    CarryDismissedPayload, CarryOverSnapshot, RolloverAction, RolloverSummary,
-    apply_carry_forward, classify_automatic_rollover, is_dismissed_for_overdue_date,
-    validate_confirm_candidate, validate_prompt_resolution_candidate,
+    CarryDismissedPayload, CarryOverSnapshot, RolloverAction, RolloverSummary, apply_carry_forward,
+    classify_automatic_rollover, is_dismissed_for_overdue_date, validate_confirm_candidate,
+    validate_prompt_resolution_candidate,
 };
 use crate::domain::task::{TaskEvent, TaskEventType, TaskExecution};
 use crate::infrastructure::db::Database;
@@ -217,9 +217,7 @@ impl RolloverService {
 
 fn validate_unique_task_ids(task_ids: &[String]) -> AppResult<()> {
     if task_ids.is_empty() {
-        return Err(AppError::Validation(
-            "Task ID list cannot be empty.".into(),
-        ));
+        return Err(AppError::Validation("Task ID list cannot be empty.".into()));
     }
     let mut seen = HashSet::with_capacity(task_ids.len());
     for id in task_ids {

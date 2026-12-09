@@ -9,6 +9,12 @@ export const commands = {
 	getSettings: (options?: InvokeOptions) => __TAURI_INVOKE<AppSettings>("get_settings", undefined, options),
 	getLogicalToday: (options?: InvokeOptions) => __TAURI_INVOKE<string>("get_logical_today", undefined, options),
 	updateSettings: (input: UpdateSettingsInput_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<AppSettings>("update_settings", { input }, options),
+	listBackups: (options?: InvokeOptions) => __TAURI_INVOKE<BackupMetadata_Serialize[]>("list_backups", undefined, options),
+	createManualBackup: (options?: InvokeOptions) => __TAURI_INVOKE<BackupMetadata_Serialize>("create_manual_backup", undefined, options),
+	verifyBackup: (backupId: string, options?: InvokeOptions) => __TAURI_INVOKE<BackupMetadata_Serialize>("verify_backup", { backupId }, options),
+	getRestorePreflight: (backupId: string, options?: InvokeOptions) => __TAURI_INVOKE<RestorePreflight_Serialize>("get_restore_preflight", { backupId }, options),
+	restoreBackup: (backupId: string, options?: InvokeOptions) => __TAURI_INVOKE<RestoreResult>("restore_backup", { backupId }, options),
+	runScheduledBackupIfDue: (options?: InvokeOptions) => __TAURI_INVOKE<BackupMetadata_Serialize | null>("run_scheduled_backup_if_due", undefined, options),
 	createTask: (input: CreateTaskInput_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<TaskExecution_Serialize>("create_task", { input }, options),
 	getTask: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<TaskExecution_Serialize>("get_task", { id }, options),
 	listTasks: (filter: TaskFilter_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<TaskExecution_Serialize[]>("list_tasks", { filter }, options),
@@ -156,6 +162,19 @@ export const commands = {
 	listEnrollmentSessions: (enrollmentId: string, options?: InvokeOptions) => __TAURI_INVOKE<PlanDaySession_Serialize[]>("list_enrollment_sessions", { enrollmentId }, options),
 	getPlanSessionDetail: (sessionId: string, options?: InvokeOptions) => __TAURI_INVOKE<PlanSessionDetail_Serialize>("get_plan_session_detail", { sessionId }, options),
 	setPlanTaskStatus: (taskId: string, status: TaskStatus, options?: InvokeOptions) => __TAURI_INVOKE<TaskExecution_Serialize>("set_plan_task_status", { taskId, status }, options),
+	previewPlanImport: (format: PlanImportFormat, content: string, overrideTitle: string | null, options?: InvokeOptions) => __TAURI_INVOKE<PlanImportPreview_Serialize>("preview_plan_import", { format, content, overrideTitle }, options),
+	importPlan: (input: ImportPlanInput_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<PlanWithCurriculum_Serialize>("import_plan", { input }, options),
+	exportPlanJson: (planId: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("export_plan_json", { planId }, options),
+	exportPlanCsv: (planId: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("export_plan_csv", { planId }, options),
+	getDailyReview: (reviewDate: string, options?: InvokeOptions) => __TAURI_INVOKE<DailyReview_Serialize | null>("get_daily_review", { reviewDate }, options),
+	listDailyReviews: (limit: number, offset: number, options?: InvokeOptions) => __TAURI_INVOKE<DailyReview_Serialize[]>("list_daily_reviews", { limit, offset }, options),
+	upsertDailyReview: (input: UpsertDailyReviewInput_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<DailyReview_Serialize>("upsert_daily_review", { input }, options),
+	deleteDailyReview: (id: string, expectedVersion: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("delete_daily_review", { id, expectedVersion }, options),
+	listReviewNotes: (reviewId: string, options?: InvokeOptions) => __TAURI_INVOKE<Note_Serialize[]>("list_review_notes", { reviewId }, options),
+	createReviewNote: (input: CreateReviewNoteInput_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Note_Serialize>("create_review_note", { input }, options),
+	linkNoteToReview: (noteId: string, reviewId: string, noteVersion: number, options?: InvokeOptions) => __TAURI_INVOKE<Note_Serialize>("link_note_to_review", { noteId, reviewId, noteVersion }, options),
+	unlinkNoteFromReview: (noteId: string, noteVersion: number, options?: InvokeOptions) => __TAURI_INVOKE<Note_Serialize>("unlink_note_from_review", { noteId, noteVersion }, options),
+	listHistoryEntries: (filter: HistoryFilter_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<HistoryPageResult_Serialize>("list_history_entries", { filter }, options),
 };
 
 /** Events */
@@ -224,7 +243,7 @@ export type ActiveTimerView_Serialize = {
 };
 
 /**  Supported entity categories recorded in `activity_events`. */
-export type ActivityEntityType = "inbox_item" | "note" | "calendar_event" | "habit" | "recurring_task" | "area" | "goal" | "milestone" | "project" | "plan" | "plan_enrollment" | "plan_day_session";
+export type ActivityEntityType = "inbox_item" | "note" | "calendar_event" | "habit" | "recurring_task" | "area" | "goal" | "milestone" | "project" | "plan" | "plan_enrollment" | "plan_day_session" | "daily_review";
 
 /**  Immutable cross-domain audit event record mapped to `activity_events`. */
 export type ActivityEvent = ActivityEvent_Serialize | ActivityEvent_Deserialize;
@@ -325,6 +344,34 @@ export type Area_Serialize = {
 	updatedAt: string,
 	deletedAt: string | null,
 	version: number,
+};
+
+export type BackupCategory = "manual" | "auto" | "pre_migration" | "pre_import" | "pre_restore";
+
+export type BackupIntegrityStatus = "valid" | "invalid" | "incompatible_schema" | "unchecked";
+
+export type BackupMetadata = BackupMetadata_Serialize | BackupMetadata_Deserialize;
+
+export type BackupMetadata_Deserialize = {
+	id: string,
+	filename: string,
+	category: BackupCategory,
+	createdAt: string,
+	sizeBytes: number | null,
+	schemaVersion?: number | null,
+	integrityStatus: BackupIntegrityStatus,
+	integrityMessage?: string | null,
+};
+
+export type BackupMetadata_Serialize = {
+	id: string,
+	filename: string,
+	category: BackupCategory,
+	createdAt: string,
+	sizeBytes: number | null,
+	schemaVersion: number | null,
+	integrityStatus: BackupIntegrityStatus,
+	integrityMessage: string | null,
 };
 
 /**  Standalone calendar event entity mapped to `calendar_events`. */
@@ -647,6 +694,7 @@ export type CreateNoteInput_Deserialize = {
 	projectId?: string | null,
 	goalId?: string | null,
 	inboxItemId?: string | null,
+	dailyReviewId?: string | null,
 };
 
 /**  Input for creating a Markdown note. */
@@ -658,6 +706,7 @@ export type CreateNoteInput_Serialize = {
 	projectId: string | null,
 	goalId: string | null,
 	inboxItemId: string | null,
+	dailyReviewId: string | null,
 };
 
 export type CreatePlanDayInput = CreatePlanDayInput_Serialize | CreatePlanDayInput_Deserialize;
@@ -816,6 +865,20 @@ export type CreateRecurringTaskInput_Serialize = {
 	maxOccurrences: number | null,
 };
 
+export type CreateReviewNoteInput = CreateReviewNoteInput_Serialize | CreateReviewNoteInput_Deserialize;
+
+export type CreateReviewNoteInput_Deserialize = {
+	reviewId: string,
+	title: string,
+	body?: string | null,
+};
+
+export type CreateReviewNoteInput_Serialize = {
+	reviewId: string,
+	title: string,
+	body: string | null,
+};
+
 /**  Input for creating a new manual task. */
 export type CreateTaskInput = CreateTaskInput_Serialize | CreateTaskInput_Deserialize;
 
@@ -888,12 +951,38 @@ export type DailyHabitSummary_Serialize = {
 	periodTargetCount: number,
 };
 
+export type DailyReview = DailyReview_Serialize | DailyReview_Deserialize;
+
+export type DailyReview_Deserialize = {
+	id: string,
+	reviewDate: string,
+	wentWell?: string | null,
+	toImprove?: string | null,
+	notes?: string | null,
+	createdAt: string,
+	updatedAt: string,
+	deletedAt?: string | null,
+	version: number,
+};
+
+export type DailyReview_Serialize = {
+	id: string,
+	reviewDate: string,
+	wentWell: string | null,
+	toImprove: string | null,
+	notes: string | null,
+	createdAt: string,
+	updatedAt: string,
+	deletedAt: string | null,
+	version: number,
+};
+
 /**  Emitted after every committed backend mutation so frontend queries invalidate cleanly. */
 export type DataChanged = {
 	domains: DataDomain[],
 };
 
-export type DataDomain = "tasks" | "recurrence" | "habits" | "calendar" | "inbox" | "notes" | "areas" | "goals" | "milestones" | "projects" | "plans" | "timer" | "history" | "settings";
+export type DataDomain = "tasks" | "recurrence" | "habits" | "calendar" | "inbox" | "notes" | "areas" | "goals" | "milestones" | "projects" | "plans" | "timer" | "journal" | "history" | "settings";
 
 export type EnrollmentStatus = "active" | "paused" | "completed" | "abandoned";
 
@@ -1192,6 +1281,92 @@ export type Habit_Serialize = {
 	version: number,
 };
 
+export type HistoryDomain = "tasks" | "recurrence" | "habits" | "plans" | "calendar" | "time_logs" | "journal" | "organization";
+
+export type HistoryEntry = HistoryEntry_Serialize | HistoryEntry_Deserialize;
+
+export type HistoryEntry_Deserialize = {
+	id: string,
+	domain: HistoryDomain,
+	entityType: string,
+	entityId?: string | null,
+	eventType: string,
+	title: string,
+	summary?: string | null,
+	status?: string | null,
+	durationSeconds?: number | null,
+	logicalDate: string,
+	occurredAt: string,
+	isEntityAvailable: boolean,
+};
+
+export type HistoryEntry_Serialize = {
+	id: string,
+	domain: HistoryDomain,
+	entityType: string,
+	entityId: string | null,
+	eventType: string,
+	title: string,
+	summary: string | null,
+	status: string | null,
+	durationSeconds: number | null,
+	logicalDate: string,
+	occurredAt: string,
+	isEntityAvailable: boolean,
+};
+
+export type HistoryFilter = HistoryFilter_Serialize | HistoryFilter_Deserialize;
+
+export type HistoryFilter_Deserialize = {
+	dateFrom: string,
+	dateTo: string,
+	domain?: HistoryDomain | null,
+	entityType?: string | null,
+	status?: string | null,
+	limit?: number | null,
+	offset?: number | null,
+};
+
+export type HistoryFilter_Serialize = {
+	dateFrom: string,
+	dateTo: string,
+	domain: HistoryDomain | null,
+	entityType: string | null,
+	status: string | null,
+	limit: number | null,
+	offset: number | null,
+};
+
+export type HistoryPageResult = HistoryPageResult_Serialize | HistoryPageResult_Deserialize;
+
+export type HistoryPageResult_Deserialize = {
+	items: HistoryEntry_Deserialize[],
+	totalCount: number,
+	hasMore: boolean,
+};
+
+export type HistoryPageResult_Serialize = {
+	items: HistoryEntry_Serialize[],
+	totalCount: number,
+	hasMore: boolean,
+};
+
+export type ImportPlanInput = ImportPlanInput_Serialize | ImportPlanInput_Deserialize;
+
+export type ImportPlanInput_Deserialize = {
+	format: PlanImportFormat,
+	content: string,
+	overrideTitle?: string | null,
+	allowDuplicateCopy: boolean,
+};
+
+export type ImportPlanInput_Serialize = {
+	format: PlanImportFormat,
+	content: string,
+	overrideTitle: string | null,
+	allowDuplicateCopy: boolean,
+};
+
 /**  Query filter for listing Inbox items. */
 export type InboxFilter = InboxFilter_Serialize | InboxFilter_Deserialize;
 
@@ -1356,6 +1531,7 @@ export type NoteFilter_Deserialize = {
 	status?: NoteStatus | null,
 	isPinned?: boolean | null,
 	search?: string | null,
+	dailyReviewId?: string | null,
 	includeDeleted?: boolean | null,
 };
 
@@ -1364,6 +1540,7 @@ export type NoteFilter_Serialize = {
 	status: NoteStatus | null,
 	isPinned: boolean | null,
 	search: string | null,
+	dailyReviewId: string | null,
 	includeDeleted: boolean | null,
 };
 
@@ -1380,6 +1557,7 @@ export type Note_Deserialize = {
 	projectId?: string | null,
 	goalId?: string | null,
 	inboxItemId?: string | null,
+	dailyReviewId?: string | null,
 	createdAt: string,
 	updatedAt: string,
 	deletedAt?: string | null,
@@ -1397,6 +1575,7 @@ export type Note_Serialize = {
 	projectId: string | null,
 	goalId: string | null,
 	inboxItemId: string | null,
+	dailyReviewId: string | null,
 	createdAt: string,
 	updatedAt: string,
 	deletedAt: string | null,
@@ -1606,6 +1785,50 @@ export type PlanFilter_Serialize = {
 	includeDeleted: boolean | null,
 };
 
+export type PlanImportFormat = "json" | "csv";
+
+export type PlanImportPreview = PlanImportPreview_Serialize | PlanImportPreview_Deserialize;
+
+export type PlanImportPreview_Deserialize = {
+	isValid: boolean,
+	errors: PlanImportValidationError_Deserialize[],
+	plan?: PortablePlan_Deserialize | null,
+	duplicatePlanId?: string | null,
+	duplicatePlanTitle?: string | null,
+	suggestedTitle?: string | null,
+	totalPhases: number,
+	totalDays: number,
+	totalTasks: number,
+	totalResources: number,
+};
+
+export type PlanImportPreview_Serialize = {
+	isValid: boolean,
+	errors: PlanImportValidationError_Serialize[],
+	plan: PortablePlan_Serialize | null,
+	duplicatePlanId: string | null,
+	duplicatePlanTitle: string | null,
+	suggestedTitle: string | null,
+	totalPhases: number,
+	totalDays: number,
+	totalTasks: number,
+	totalResources: number,
+};
+
+export type PlanImportValidationError = PlanImportValidationError_Serialize | PlanImportValidationError_Deserialize;
+
+export type PlanImportValidationError_Deserialize = {
+	location: string,
+	field?: string | null,
+	message: string,
+};
+
+export type PlanImportValidationError_Serialize = {
+	location: string,
+	field: string | null,
+	message: string,
+};
+
 export type PlanResourceType = "link" | "video" | "article" | "doc" | "book" | "exercise" | "other";
 
 export type PlanSessionDetail = PlanSessionDetail_Serialize | PlanSessionDetail_Deserialize;
@@ -1764,6 +1987,76 @@ export type Plan_Serialize = {
 	updatedAt: string,
 	deletedAt: string | null,
 	version: number,
+};
+
+export type PortablePlan = PortablePlan_Serialize | PortablePlan_Deserialize;
+
+export type PortablePlanDay = PortablePlanDay_Serialize | PortablePlanDay_Deserialize;
+
+export type PortablePlanDay_Deserialize = {
+	dayNumber: number,
+	title: string,
+	description?: string | null,
+	phaseTitle?: string | null,
+	phaseOrder: number,
+	tasks: PortablePlanTask_Deserialize[],
+};
+
+export type PortablePlanDay_Serialize = {
+	dayNumber: number,
+	title: string,
+	description: string | null,
+	phaseTitle: string | null,
+	phaseOrder: number,
+	tasks: PortablePlanTask_Serialize[],
+};
+
+export type PortablePlanResource = PortablePlanResource_Serialize | PortablePlanResource_Deserialize;
+
+export type PortablePlanResource_Deserialize = {
+	resourceType: PlanResourceType,
+	title: string,
+	url: string,
+	notes?: string | null,
+};
+
+export type PortablePlanResource_Serialize = {
+	resourceType: PlanResourceType,
+	title: string,
+	url: string,
+	notes: string | null,
+};
+
+export type PortablePlanTask = PortablePlanTask_Serialize | PortablePlanTask_Deserialize;
+
+export type PortablePlanTask_Deserialize = {
+	title: string,
+	description?: string | null,
+	priority: Priority,
+	estimatedMinutes?: number | null,
+	notes?: string | null,
+	resources: PortablePlanResource_Deserialize[],
+};
+
+export type PortablePlanTask_Serialize = {
+	title: string,
+	description: string | null,
+	priority: Priority,
+	estimatedMinutes: number | null,
+	notes: string | null,
+	resources: PortablePlanResource_Serialize[],
+};
+
+export type PortablePlan_Deserialize = {
+	title: string,
+	description?: string | null,
+	days: PortablePlanDay_Deserialize[],
+};
+
+export type PortablePlan_Serialize = {
+	title: string,
+	description: string | null,
+	days: PortablePlanDay_Serialize[],
 };
 
 export type Priority = "low" | "medium" | "high" | "urgent";
@@ -1985,6 +2278,28 @@ export type RescheduleTaskInput_Serialize = {
 	scheduledDate: string | null,
 	plannedStart: string | null,
 	plannedEnd: string | null,
+};
+
+export type RestorePreflight = RestorePreflight_Serialize | RestorePreflight_Deserialize;
+
+export type RestorePreflight_Deserialize = {
+	backup: BackupMetadata_Deserialize,
+	hasActiveTimer: boolean,
+	activeTimerTaskTitle?: string | null,
+	inProgressTaskCount: number,
+};
+
+export type RestorePreflight_Serialize = {
+	backup: BackupMetadata_Serialize,
+	hasActiveTimer: boolean,
+	activeTimerTaskTitle: string | null,
+	inProgressTaskCount: number,
+};
+
+export type RestoreResult = {
+	restoredBackupId: string,
+	preRestoreBackupId: string,
+	schemaVersion: number,
 };
 
 export type RevisitPlanDayInput = {
@@ -2785,6 +3100,24 @@ export type UpdateTaskInput_Serialize = {
 	areaId: string | null,
 	projectId: string | null,
 	goalId: string | null,
+};
+
+export type UpsertDailyReviewInput = UpsertDailyReviewInput_Serialize | UpsertDailyReviewInput_Deserialize;
+
+export type UpsertDailyReviewInput_Deserialize = {
+	reviewDate: string,
+	wentWell?: string | null,
+	toImprove?: string | null,
+	notes?: string | null,
+	expectedVersion?: number | null,
+};
+
+export type UpsertDailyReviewInput_Serialize = {
+	reviewDate: string,
+	wentWell: string | null,
+	toImprove: string | null,
+	notes: string | null,
+	expectedVersion: number | null,
 };
 
 export type WeekStart = "monday" | "sunday" | "saturday";

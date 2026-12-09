@@ -1,6 +1,6 @@
 # Architecture — Morrow
 
-**Status:** Milestone 1 Implemented (Simplified Pragmatic Architecture)
+**Status:** M1–M8 Implemented; M9 Specified (Layered Modular Monolith)
 
 Morrow is a **layered modular monolith**: one desktop application, one local SQLite database, cleanly separated vertical feature modules, and strict boundaries between pure domain rules, application coordination, SQLite persistence, IPC, and UI.
 
@@ -58,7 +58,7 @@ Dependencies point strictly inward toward the **Domain** layer:
 **Purpose:** Orchestrate user-facing workflows, enforce cross-entity invariants, and define transaction boundaries over `Database`.
 
 - **Contains:**
-  - Use-case services (`SettingsService`, and upcoming `TaskService`, `RecurrenceService`, `RolloverService`, `HabitService`, `CalendarService`, `InboxService`, `NoteService`, `AreaService`, `GoalService`, `MilestoneService`, `ProjectService`, `PlanService`, `PlanExecutionService`, `TimerService`, `HistoryService`, `BackupService`)
+  - Use-case services (`SettingsService`, `TaskService`, `RecurrenceService`, `RolloverService`, `HabitService`, `CalendarService`, `InboxService`, `NoteService`, `AreaService`, `GoalService`, `MilestoneService`, `ProjectService`, `PlanService`, `TimerService`, and planned M9 `BackupService`, `PlanImportService`, `JournalService`, `HistoryService`)
   - Coordinates `db.read(|tx| ...)` (consistent `DEFERRED` read snapshot) and `db.transaction(|tx| ...)` (atomic `BEGIN IMMEDIATE` write transaction)
   - Loads `ClockConfig` once from SQLite per relevant use case/transaction and passes it explicitly into pure domain functions
   - Coordinates explicit `version = version + 1` updates and immutable audit events (`task_events`, `activity_events`)
@@ -75,7 +75,7 @@ Dependencies point strictly inward toward the **Domain** layer:
     - Mutex poisoning is surfaced explicitly as `AppError::DbError`; nested `Database` locking inside closures is forbidden.
   - Transactional SQLite migrations (`rusqlite_migration`) and first-launch local IANA timezone initialization (`iana-time-zone`, fallback `"UTC"`)
   - Concrete parameterized SQLite repository modules (`infrastructure/sqlite_repos/`)
-  - SQLite online backup runner (`rusqlite::backup::Backup`, `PRAGMA integrity_check`)
+  - SQLite online backup runner (`rusqlite::backup::Backup`, `PRAGMA integrity_check`) and M9 safe in-place WAL restore under `Database`'s `Mutex<Connection>` (`pre-restore` backup → integrity/schema check → `Backup::new` into live `Connection` → pragma reconfiguration → forward migrations if needed → post-restore integrity check)
   - Stateless `SystemClock` (`Utc::now()`) and `UuidV7Generator` (`uuid`)
 - **Forbidden:** Business rules inside SQL repository functions.
 
@@ -87,7 +87,7 @@ Dependencies point strictly inward toward the **Domain** layer:
   - `#[tauri::command]` handlers (`settings`, and upcoming feature commands)
   - `AppState` wiring `Database`, stateless `SystemClock`, and application services
   - `tauri::async_runtime::spawn_blocking` bridging async commands to synchronous SQLite operations
-  - `data-changed` event emission after committed mutations (`tauri-specta`)
+  - `data-changed` event emission after committed mutations (`tauri-specta`); restore emits `data-changed` across all domains to invalidate all frontend query caches
   - Safe error translation (`AppError::to_payload()`)
 - **Forbidden:** Direct SQL calls, multi-step business logic, exposing raw SQL execution.
 
