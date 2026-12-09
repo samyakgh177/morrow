@@ -18,6 +18,14 @@ export const queryKeys = {
   calendarRange: (startDate: string, endDate: string, includeDeleted = false) =>
     ["calendar", "range", startDate, endDate, includeDeleted] as const,
   calendarActivity: (id: string) => ["calendar", "activity", id] as const,
+  habits: ["habits"] as const,
+  habitLogs: (
+    habitId: string,
+    dateFrom?: string,
+    dateTo?: string,
+    includeDeleted = false,
+  ) => ["habits", "logs", habitId, dateFrom ?? "", dateTo ?? "", includeDeleted] as const,
+  habitActivity: (habitId: string) => ["habits", "activity", habitId] as const,
 };
 
 export function queryRootsForDomain(domain: DataDomain): readonly (readonly string[])[] {
@@ -36,6 +44,8 @@ export function queryRootsForDomain(domain: DataDomain): readonly (readonly stri
       return [queryKeys.timer];
     case "calendar":
       return [queryKeys.calendar];
+    case "habits":
+      return [queryKeys.habits];
     default:
       return [[domain]];
   }

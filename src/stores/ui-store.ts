@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import type { NavRouteId } from "../app/navigation/nav-items";
-import type { TaskExecution } from "../lib/bindings";
+import type { Habit, TaskExecution } from "../lib/bindings";
 
 export interface PendingTimerSwitchTarget {
   taskId: string;
@@ -19,6 +19,15 @@ export type CalendarTaskModalState =
   | { mode: "create"; defaultDate: string }
   | { mode: "reschedule"; task: TaskExecution };
 
+export type HabitModalState =
+  | { mode: "create" }
+  | { mode: "edit"; habit: Habit };
+
+export type HabitLogModalState = {
+  habit: Habit;
+  defaultDate: string;
+};
+
 interface UiState {
   activeRoute: NavRouteId;
   sidebarCollapsed: boolean;
@@ -29,6 +38,8 @@ interface UiState {
   editingRecurringOccurrence: TaskExecution | null;
   calendarEventModal: CalendarEventModalState | null;
   calendarTaskModal: CalendarTaskModalState | null;
+  habitModal: HabitModalState | null;
+  habitLogModal: HabitLogModalState | null;
   rolloverRunning: boolean;
   rolloverError: string | null;
   setActiveRoute: (route: NavRouteId) => void;
@@ -47,6 +58,10 @@ interface UiState {
   closeCalendarEventModal: () => void;
   openCalendarTaskModal: (modal: CalendarTaskModalState) => void;
   closeCalendarTaskModal: () => void;
+  openHabitModal: (modal: HabitModalState) => void;
+  closeHabitModal: () => void;
+  openHabitLogModal: (modal: HabitLogModalState) => void;
+  closeHabitLogModal: () => void;
   setRolloverStatus: (status: { isRunning: boolean; error: string | null }) => void;
 }
 
@@ -59,7 +74,9 @@ function hasOtherModalOpen(
     | "recurringModal"
     | "occurrenceEdit"
     | "calendarEventModal"
-    | "calendarTaskModal",
+    | "calendarTaskModal"
+    | "habitModal"
+    | "habitLogModal",
 ): boolean {
   return (
     (except !== "quickCapture" && state.quickCaptureOpen) ||
@@ -68,7 +85,9 @@ function hasOtherModalOpen(
     (except !== "recurringModal" && state.recurringModal !== null) ||
     (except !== "occurrenceEdit" && state.editingRecurringOccurrence !== null) ||
     (except !== "calendarEventModal" && state.calendarEventModal !== null) ||
-    (except !== "calendarTaskModal" && state.calendarTaskModal !== null)
+    (except !== "calendarTaskModal" && state.calendarTaskModal !== null) ||
+    (except !== "habitModal" && state.habitModal !== null) ||
+    (except !== "habitLogModal" && state.habitLogModal !== null)
   );
 }
 
@@ -86,6 +105,8 @@ export const useUiStore = create<UiState>((set) => ({
   editingRecurringOccurrence: null,
   calendarEventModal: null,
   calendarTaskModal: null,
+  habitModal: null,
+  habitLogModal: null,
   rolloverRunning: false,
   rolloverError: null,
   setActiveRoute: (activeRoute) => set({ activeRoute }),
@@ -146,6 +167,22 @@ export const useUiStore = create<UiState>((set) => ({
       return { calendarTaskModal: modal };
     }),
   closeCalendarTaskModal: () => set({ calendarTaskModal: null }),
+  openHabitModal: (modal) =>
+    set((state) => {
+      if (hasOtherModalOpen(state, "habitModal")) {
+        return state;
+      }
+      return { habitModal: modal };
+    }),
+  closeHabitModal: () => set({ habitModal: null }),
+  openHabitLogModal: (modal) =>
+    set((state) => {
+      if (hasOtherModalOpen(state, "habitLogModal")) {
+        return state;
+      }
+      return { habitLogModal: modal };
+    }),
+  closeHabitLogModal: () => set({ habitLogModal: null }),
   setRolloverStatus: ({ isRunning, error }) =>
     set({ rolloverRunning: isRunning, rolloverError: error }),
 }));

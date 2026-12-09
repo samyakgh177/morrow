@@ -75,6 +75,21 @@ export const commands = {
 	deleteCalendarEvent: (id: string, expectedVersion: number, options?: InvokeOptions) => __TAURI_INVOKE<CalendarEvent_Serialize>("delete_calendar_event", { id, expectedVersion }, options),
 	restoreCalendarEvent: (id: string, expectedVersion: number, options?: InvokeOptions) => __TAURI_INVOKE<CalendarEvent_Serialize>("restore_calendar_event", { id, expectedVersion }, options),
 	listCalendarEventActivity: (eventId: string, options?: InvokeOptions) => __TAURI_INVOKE<ActivityEvent_Serialize[]>("list_calendar_event_activity", { eventId }, options),
+	createHabit: (input: CreateHabitInput_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Habit_Serialize>("create_habit", { input }, options),
+	getHabit: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<Habit_Serialize>("get_habit", { id }, options),
+	listHabits: (filter: HabitFilter_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Habit_Serialize[]>("list_habits", { filter }, options),
+	updateHabit: (input: UpdateHabitInput_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Habit_Serialize>("update_habit", { input }, options),
+	pauseHabit: (id: string, expectedVersion: number, options?: InvokeOptions) => __TAURI_INVOKE<Habit_Serialize>("pause_habit", { id, expectedVersion }, options),
+	resumeHabit: (id: string, expectedVersion: number, options?: InvokeOptions) => __TAURI_INVOKE<Habit_Serialize>("resume_habit", { id, expectedVersion }, options),
+	archiveHabit: (id: string, expectedVersion: number, options?: InvokeOptions) => __TAURI_INVOKE<Habit_Serialize>("archive_habit", { id, expectedVersion }, options),
+	deleteHabit: (id: string, expectedVersion: number, options?: InvokeOptions) => __TAURI_INVOKE<Habit_Serialize>("delete_habit", { id, expectedVersion }, options),
+	restoreHabit: (id: string, expectedVersion: number, options?: InvokeOptions) => __TAURI_INVOKE<Habit_Serialize>("restore_habit", { id, expectedVersion }, options),
+	listHabitActivity: (habitId: string, options?: InvokeOptions) => __TAURI_INVOKE<ActivityEvent_Serialize[]>("list_habit_activity", { habitId }, options),
+	logHabit: (input: LogHabitInput_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<HabitLog_Serialize>("log_habit", { input }, options),
+	listHabitLogs: (filter: HabitLogFilter_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<HabitLog_Serialize[]>("list_habit_logs", { filter }, options),
+	updateHabitLog: (input: UpdateHabitLogInput_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<HabitLog_Serialize>("update_habit_log", { input }, options),
+	deleteHabitLog: (id: string, expectedVersion: number, options?: InvokeOptions) => __TAURI_INVOKE<HabitLog_Serialize>("delete_habit_log", { id, expectedVersion }, options),
+	restoreHabitLog: (id: string, expectedVersion: number, options?: InvokeOptions) => __TAURI_INVOKE<HabitLog_Serialize>("restore_habit_log", { id, expectedVersion }, options),
 };
 
 /** Events */
@@ -343,6 +358,48 @@ export type CreateCalendarEventInput_Serialize = {
 	goalId: string | null,
 };
 
+export type CreateHabitInput = CreateHabitInput_Serialize | CreateHabitInput_Deserialize;
+
+export type CreateHabitInput_Deserialize = {
+	name: string,
+	description?: string | null,
+	trackingType?: HabitTrackingType | null,
+	frequency: HabitFrequency,
+	targetCount?: number | null,
+	targetValue?: number | null,
+	minThreshold?: number | null,
+	unit?: string | null,
+	weekdays?: RecurrenceWeekday[] | null,
+	restDays?: RecurrenceWeekday[] | null,
+	intervalValue?: number | null,
+	startDate: string,
+	endDate?: string | null,
+	reminderTime?: string | null,
+	areaId?: string | null,
+	goalId?: string | null,
+	projectId?: string | null,
+};
+
+export type CreateHabitInput_Serialize = {
+	name: string,
+	description: string | null,
+	trackingType: HabitTrackingType | null,
+	frequency: HabitFrequency,
+	targetCount: number | null,
+	targetValue: number | null,
+	minThreshold: number | null,
+	unit: string | null,
+	weekdays: RecurrenceWeekday[] | null,
+	restDays: RecurrenceWeekday[] | null,
+	intervalValue: number | null,
+	startDate: string,
+	endDate: string | null,
+	reminderTime: string | null,
+	areaId: string | null,
+	goalId: string | null,
+	projectId: string | null,
+};
+
 /**  Input for capturing a new Inbox item. */
 export type CreateInboxItemInput = CreateInboxItemInput_Serialize | CreateInboxItemInput_Deserialize;
 
@@ -503,6 +560,132 @@ export type ErrorPayload = {
 	message: string,
 };
 
+/**  Habit definition entity mapped to `habits`. */
+export type Habit = Habit_Serialize | Habit_Deserialize;
+
+export type HabitFilter = HabitFilter_Serialize | HabitFilter_Deserialize;
+
+export type HabitFilter_Deserialize = {
+	status?: HabitStatus | null,
+	includeDeleted?: boolean | null,
+};
+
+export type HabitFilter_Serialize = {
+	status: HabitStatus | null,
+	includeDeleted: boolean | null,
+};
+
+export type HabitFrequency = "daily" | "weekly" | "monthly" | "custom";
+
+/**  Habit daily log entry mapped to `habit_logs`. */
+export type HabitLog = HabitLog_Serialize | HabitLog_Deserialize;
+
+export type HabitLogFilter = HabitLogFilter_Serialize | HabitLogFilter_Deserialize;
+
+export type HabitLogFilter_Deserialize = {
+	habitId: string,
+	dateFrom?: string | null,
+	dateTo?: string | null,
+	includeDeleted?: boolean | null,
+};
+
+export type HabitLogFilter_Serialize = {
+	habitId: string,
+	dateFrom: string | null,
+	dateTo: string | null,
+	includeDeleted: boolean | null,
+};
+
+export type HabitLogStatus = "completed" | "skipped" | "rest";
+
+/**  Habit daily log entry mapped to `habit_logs`. */
+export type HabitLog_Deserialize = {
+	id: string,
+	habitId: string,
+	logDate: string,
+	status: HabitLogStatus,
+	numericValue?: number | null,
+	durationSeconds?: number | null,
+	note?: string | null,
+	createdAt: string,
+	updatedAt: string,
+	deletedAt?: string | null,
+	version: number,
+};
+
+/**  Habit daily log entry mapped to `habit_logs`. */
+export type HabitLog_Serialize = {
+	id: string,
+	habitId: string,
+	logDate: string,
+	status: HabitLogStatus,
+	numericValue: number | null,
+	durationSeconds: number | null,
+	note: string | null,
+	createdAt: string,
+	updatedAt: string,
+	deletedAt: string | null,
+	version: number,
+};
+
+export type HabitStatus = "active" | "paused" | "archived";
+
+export type HabitTrackingType = "boolean" | "numeric" | "duration";
+
+/**  Habit definition entity mapped to `habits`. */
+export type Habit_Deserialize = {
+	id: string,
+	areaId?: string | null,
+	goalId?: string | null,
+	projectId?: string | null,
+	name: string,
+	description?: string | null,
+	trackingType: HabitTrackingType,
+	frequency: HabitFrequency,
+	targetCount?: number | null,
+	targetValue?: number | null,
+	minThreshold?: number | null,
+	unit?: string | null,
+	weekdays: RecurrenceWeekday[],
+	restDays: RecurrenceWeekday[],
+	intervalValue: number,
+	startDate: string,
+	endDate?: string | null,
+	reminderTime?: string | null,
+	status: HabitStatus,
+	createdAt: string,
+	updatedAt: string,
+	deletedAt?: string | null,
+	version: number,
+};
+
+/**  Habit definition entity mapped to `habits`. */
+export type Habit_Serialize = {
+	id: string,
+	areaId: string | null,
+	goalId: string | null,
+	projectId: string | null,
+	name: string,
+	description: string | null,
+	trackingType: HabitTrackingType,
+	frequency: HabitFrequency,
+	targetCount: number | null,
+	targetValue: number | null,
+	minThreshold: number | null,
+	unit: string | null,
+	weekdays: RecurrenceWeekday[],
+	restDays: RecurrenceWeekday[],
+	intervalValue: number,
+	startDate: string,
+	endDate: string | null,
+	reminderTime: string | null,
+	status: HabitStatus,
+	createdAt: string,
+	updatedAt: string,
+	deletedAt: string | null,
+	version: number,
+};
+
 /**  Query filter for listing Inbox items. */
 export type InboxFilter = InboxFilter_Serialize | InboxFilter_Deserialize;
 
@@ -589,6 +772,26 @@ export type InboxToTaskResult_Deserialize = {
 export type InboxToTaskResult_Serialize = {
 	inboxItem: InboxItem_Serialize,
 	task: TaskExecution_Serialize,
+};
+
+export type LogHabitInput = LogHabitInput_Serialize | LogHabitInput_Deserialize;
+
+export type LogHabitInput_Deserialize = {
+	habitId: string,
+	logDate: string,
+	status: HabitLogStatus,
+	numericValue?: number | null,
+	durationSeconds?: number | null,
+	note?: string | null,
+};
+
+export type LogHabitInput_Serialize = {
+	habitId: string,
+	logDate: string,
+	status: HabitLogStatus,
+	numericValue: number | null,
+	durationSeconds: number | null,
+	note: string | null,
 };
 
 export type MissedPolicy = "keep_as_missed" | "skip" | "ask";
@@ -1086,6 +1289,80 @@ export type UpdateCalendarEventInput_Serialize = {
 	areaId: string | null,
 	projectId: string | null,
 	goalId: string | null,
+};
+
+/**
+ *  Input for updating an existing habit.
+ *  `tracking_type` is intentionally absent: immutable after habit creation.
+ */
+export type UpdateHabitInput = UpdateHabitInput_Serialize | UpdateHabitInput_Deserialize;
+
+/**
+ *  Input for updating an existing habit.
+ *  `tracking_type` is intentionally absent: immutable after habit creation.
+ */
+export type UpdateHabitInput_Deserialize = {
+	id: string,
+	expectedVersion: number,
+	name?: string | null,
+	description?: string | null,
+	frequency?: HabitFrequency | null,
+	targetCount?: number | null,
+	targetValue?: number | null,
+	minThreshold?: number | null,
+	unit?: string | null,
+	weekdays?: RecurrenceWeekday[] | null,
+	restDays?: RecurrenceWeekday[] | null,
+	intervalValue?: number | null,
+	startDate?: string | null,
+	endDate?: string | null,
+	reminderTime?: string | null,
+	areaId?: string | null,
+	goalId?: string | null,
+	projectId?: string | null,
+};
+
+/**
+ *  Input for updating an existing habit.
+ *  `tracking_type` is intentionally absent: immutable after habit creation.
+ */
+export type UpdateHabitInput_Serialize = {
+	id: string,
+	expectedVersion: number,
+	name: string | null,
+	description: string | null,
+	frequency: HabitFrequency | null,
+	targetCount: number | null,
+	targetValue: number | null,
+	minThreshold: number | null,
+	unit: string | null,
+	weekdays: RecurrenceWeekday[] | null,
+	restDays: RecurrenceWeekday[] | null,
+	intervalValue: number | null,
+	startDate: string | null,
+	endDate: string | null,
+	reminderTime: string | null,
+	areaId: string | null,
+	goalId: string | null,
+	projectId: string | null,
+};
+
+export type UpdateHabitLogInput = UpdateHabitLogInput_Serialize | UpdateHabitLogInput_Deserialize;
+
+export type UpdateHabitLogInput_Deserialize = {
+	id: string,
+	expectedVersion: number,
+	numericValue?: number | null,
+	durationSeconds?: number | null,
+	note?: string | null,
+};
+
+export type UpdateHabitLogInput_Serialize = {
+	id: string,
+	expectedVersion: number,
+	numericValue: number | null,
+	durationSeconds: number | null,
+	note: string | null,
 };
 
 /**  Input for updating an unprocessed Inbox item. */

@@ -10,6 +10,7 @@ pub enum ActivityEntityType {
     InboxItem,
     Note,
     CalendarEvent,
+    Habit,
 }
 
 impl ActivityEntityType {
@@ -18,6 +19,7 @@ impl ActivityEntityType {
             Self::InboxItem => "inbox_item",
             Self::Note => "note",
             Self::CalendarEvent => "calendar_event",
+            Self::Habit => "habit",
         }
     }
 
@@ -26,6 +28,7 @@ impl ActivityEntityType {
             "inbox_item" => Ok(Self::InboxItem),
             "note" => Ok(Self::Note),
             "calendar_event" => Ok(Self::CalendarEvent),
+            "habit" => Ok(Self::Habit),
             _ => Err(AppError::Validation(format!(
                 "Invalid activity entity type: {value}"
             ))),

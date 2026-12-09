@@ -2,6 +2,7 @@ pub mod activity;
 pub mod calendar;
 pub mod clock;
 pub mod error;
+pub mod habit;
 pub mod id;
 pub mod inbox;
 pub mod note;

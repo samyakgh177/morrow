@@ -2,6 +2,7 @@ import { AppShell } from "./app/layout/AppShell";
 import { NAV_ITEMS } from "./app/navigation/nav-items";
 import { AppProviders } from "./app/providers/AppProviders";
 import { CalendarPage } from "./features/calendar/CalendarPage";
+import { HabitsPage } from "./features/habits/HabitsPage";
 import { InboxPage } from "./features/inbox/InboxPage";
 import { NotesPage } from "./features/notes/NotesPage";
 import { ModulePlaceholder } from "./features/placeholder/ModulePlaceholder";
@@ -25,6 +26,9 @@ function ActiveScreen() {
   }
   if (activeRoute === "recurring") {
     return <RecurringPage />;
+  }
+  if (activeRoute === "habits") {
+    return <HabitsPage />;
   }
   if (activeRoute === "inbox") {
     return <InboxPage />;
