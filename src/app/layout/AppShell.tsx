@@ -1,5 +1,6 @@
-import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { PanelLeftClose, PanelLeftOpen, Plus } from "lucide-react";
 import type { ReactNode } from "react";
+import { QuickCaptureModal } from "../../features/inbox/QuickCaptureModal";
 import { NAV_ITEMS, NAV_SECTIONS } from "../navigation/nav-items";
 import { useUiStore } from "../../stores/ui-store";
 
@@ -8,6 +9,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const sidebarCollapsed = useUiStore((s) => s.sidebarCollapsed);
   const setActiveRoute = useUiStore((s) => s.setActiveRoute);
   const toggleSidebar = useUiStore((s) => s.toggleSidebar);
+  const openQuickCapture = useUiStore((s) => s.openQuickCapture);
 
   return (
     <div className="flex h-screen w-screen overflow-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)]">
@@ -31,6 +33,26 @@ export function AppShell({ children }: { children: ReactNode }) {
             className="rounded-md p-1.5 text-[var(--text-secondary)] hover:bg-[var(--bg-muted)] hover:text-[var(--text-primary)]"
           >
             {sidebarCollapsed ? <PanelLeftOpen className="h-4 w-4" /> : <PanelLeftClose className="h-4 w-4" />}
+          </button>
+        </div>
+
+        <div className="border-b border-[var(--border-subtle)] p-2">
+          <button
+            type="button"
+            onClick={openQuickCapture}
+            aria-label="Quick Capture"
+            title={sidebarCollapsed ? "Quick Capture (⌘K)" : undefined}
+            className="flex w-full items-center justify-center gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-muted)]"
+          >
+            <Plus className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" />
+            {!sidebarCollapsed && (
+              <>
+                <span className="flex-1 text-left">Quick Capture</span>
+                <kbd className="rounded bg-[var(--bg-muted)] px-1.5 py-0.5 text-[10px] text-[var(--text-secondary)]">
+                  ⌘K
+                </kbd>
+              </>
+            )}
           </button>
         </div>
 
@@ -75,6 +97,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       </aside>
 
       <main className="flex-1 overflow-y-auto p-8">{children}</main>
+      <QuickCaptureModal />
     </div>
   );
 }

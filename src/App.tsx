@@ -1,6 +1,8 @@
 import { AppShell } from "./app/layout/AppShell";
 import { NAV_ITEMS } from "./app/navigation/nav-items";
 import { AppProviders } from "./app/providers/AppProviders";
+import { InboxPage } from "./features/inbox/InboxPage";
+import { NotesPage } from "./features/notes/NotesPage";
 import { ModulePlaceholder } from "./features/placeholder/ModulePlaceholder";
 import { SettingsPage } from "./features/settings/SettingsPage";
 import { TodayPage } from "./features/today/TodayPage";
@@ -15,6 +17,12 @@ function ActiveScreen() {
   }
   if (activeRoute === "upcoming") {
     return <UpcomingPage />;
+  }
+  if (activeRoute === "inbox") {
+    return <InboxPage />;
+  }
+  if (activeRoute === "notes") {
+    return <NotesPage />;
   }
   if (activeRoute === "settings") {
     return <SettingsPage />;

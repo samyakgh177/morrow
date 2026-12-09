@@ -72,23 +72,27 @@ export function TaskCreateForm({
     const trimmedStart = values.plannedStart?.trim() ?? "";
     const trimmedEnd = values.plannedEnd?.trim() ?? "";
 
-    await createTask.mutateAsync({
-      title: values.title,
-      scheduledDate: trimmedDate.length > 0 ? trimmedDate : null,
-      plannedStart: trimmedStart.length > 0 ? trimmedStart : null,
-      plannedEnd: trimmedEnd.length > 0 ? trimmedEnd : null,
-      priority: values.priority,
-      rolloverPolicy: values.rolloverPolicy,
-    });
+    try {
+      await createTask.mutateAsync({
+        title: values.title,
+        scheduledDate: trimmedDate.length > 0 ? trimmedDate : null,
+        plannedStart: trimmedStart.length > 0 ? trimmedStart : null,
+        plannedEnd: trimmedEnd.length > 0 ? trimmedEnd : null,
+        priority: values.priority,
+        rolloverPolicy: values.rolloverPolicy,
+      });
 
-    reset({
-      title: "",
-      scheduledDate: defaultScheduledDate,
-      plannedStart: "",
-      plannedEnd: "",
-      priority: defaultPriority,
-      rolloverPolicy: defaultRolloverPolicy,
-    });
+      reset({
+        title: "",
+        scheduledDate: defaultScheduledDate,
+        plannedStart: "",
+        plannedEnd: "",
+        priority: defaultPriority,
+        rolloverPolicy: defaultRolloverPolicy,
+      });
+    } catch {
+      // Error is displayed via createTask.error while preserving form state.
+    }
   };
 
   return (
