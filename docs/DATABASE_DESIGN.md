@@ -619,6 +619,8 @@ Blanket `UNIQUE(habit_id, log_date)` is intentionally omitted so `numeric` and `
 | `title` | `TEXT` | `NOT NULL CHECK (length(trim(title)) > 0)` | Capture headline |
 | `body` | `TEXT` | `NULL` | Optional details |
 | `status` | `TEXT` | `NOT NULL DEFAULT 'inbox' CHECK (status IN ('inbox', 'processed', 'archived'))` | Triage status |
+| `scheduled_date` | `TEXT` | `NULL` | Optional local `YYYY-MM-DD` (added in `0008`) |
+| `priority` | `TEXT` | `NULL CHECK (priority IS NULL OR priority IN ('low', 'medium', 'high', 'urgent'))` | Optional priority (added in `0008`) |
 | `converted_entity_type` | `TEXT` | `NULL CHECK (converted_entity_type IS NULL OR converted_entity_type IN ('task', 'project', 'goal', 'note', 'calendar_event'))` | Polymorphic conversion type |
 | `converted_entity_id` | `TEXT` | `NULL` | Target UUID (validated by service) |
 | `created_at` | `TEXT` | `NOT NULL` | UTC ISO-8601 ms |

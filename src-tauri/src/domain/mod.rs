@@ -1,6 +1,9 @@
+pub mod activity;
 pub mod clock;
 pub mod error;
 pub mod id;
+pub mod inbox;
+pub mod note;
 pub mod rollover;
 pub mod settings;
 pub mod task;

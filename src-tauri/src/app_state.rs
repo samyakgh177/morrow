@@ -1,6 +1,8 @@
 use std::path::Path;
 use std::sync::Arc;
 
+use crate::application::inbox_service::InboxService;
+use crate::application::note_service::NoteService;
 use crate::application::rollover_service::RolloverService;
 use crate::application::settings_service::SettingsService;
 use crate::application::task_service::TaskService;
@@ -16,6 +18,8 @@ pub struct AppState {
     pub settings_service: Arc<SettingsService>,
     pub task_service: Arc<TaskService>,
     pub rollover_service: Arc<RolloverService>,
+    pub inbox_service: Arc<InboxService>,
+    pub note_service: Arc<NoteService>,
 }
 
 impl AppState {
@@ -40,7 +44,17 @@ impl AppState {
         let ids = Arc::new(UuidV7Generator);
         let settings_service = Arc::new(SettingsService::new(Arc::clone(&db), clock.clone()));
         let task_service = Arc::new(TaskService::new(Arc::clone(&db), clock.clone(), ids.clone()));
-        let rollover_service = Arc::new(RolloverService::new(Arc::clone(&db), clock.clone(), ids));
+        let rollover_service = Arc::new(RolloverService::new(
+            Arc::clone(&db),
+            clock.clone(),
+            ids.clone(),
+        ));
+        let inbox_service = Arc::new(InboxService::new(
+            Arc::clone(&db),
+            clock.clone(),
+            ids.clone(),
+        ));
+        let note_service = Arc::new(NoteService::new(Arc::clone(&db), clock.clone(), ids));
 
         Ok(Self {
             db,
@@ -48,6 +62,8 @@ impl AppState {
             settings_service,
             task_service,
             rollover_service,
+            inbox_service,
+            note_service,
         })
     }
 }

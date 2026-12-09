@@ -827,3 +827,60 @@ fn task_events_immutability_triggers_reject_update_and_delete() {
     assert_eq!(persisted.3, now);
     assert_eq!(persisted.4, "device-1");
 }
+
+#[test]
+fn activity_events_immutability_triggers_and_inbox_priority_check_work() {
+    let dir = TempDirGuard::new("m2_immutable_activity_events");
+    let db = Database::open(dir.db_path()).expect("open db");
+
+    let event_id = Uuid::now_v7().to_string();
+    let entity_id = Uuid::now_v7().to_string();
+    let now = "2026-05-10T09:00:00.000Z";
+
+    db.transaction(|tx| {
+        tx.execute(
+            "INSERT INTO activity_events (
+                id, entity_type, entity_id, event_type, old_value, new_value, occurred_at, device_id
+            ) VALUES (?1, 'note', ?2, 'created', NULL, '{\"title\":\"Original\"}', ?3, 'device-1')",
+            params![event_id, entity_id, now],
+        )
+        .map_err(|e| AppError::DbError(Some(Box::new(e))))?;
+        Ok(())
+    })
+    .expect("insert activity_event");
+
+    let update_err = db
+        .transaction(|tx| {
+            tx.execute(
+                "UPDATE activity_events SET new_value = 'tampered' WHERE id = ?1",
+                params![event_id],
+            )
+            .map(|_| ())
+            .map_err(|e| AppError::Validation(e.to_string()))
+        })
+        .unwrap_err();
+    assert!(update_err.to_string().contains("immutable"));
+
+    let delete_err = db
+        .transaction(|tx| {
+            tx.execute("DELETE FROM activity_events WHERE id = ?1", params![event_id])
+                .map(|_| ())
+                .map_err(|e| AppError::Validation(e.to_string()))
+        })
+        .unwrap_err();
+    assert!(delete_err.to_string().contains("immutable"));
+
+    let bad_priority = db
+        .transaction(|tx| {
+            tx.execute(
+                "INSERT INTO inbox_items (
+                    id, item_type, title, status, priority, created_at, updated_at, version
+                ) VALUES (?1, 'task', 'Bad priority', 'inbox', 'critical', ?2, ?2, 1)",
+                params![Uuid::now_v7().to_string(), now],
+            )
+            .map(|_| ())
+            .map_err(|e| AppError::DbError(Some(Box::new(e))))
+        })
+        .unwrap_err();
+    assert_eq!(bad_priority.code(), ErrorCode::DbError);
+}

@@ -23,6 +23,27 @@ export const commands = {
 	listPendingRolloverTasks: (options?: InvokeOptions) => __TAURI_INVOKE<TaskExecution_Serialize[]>("list_pending_rollover_tasks", undefined, options),
 	confirmTaskRollover: (taskIds: string[], options?: InvokeOptions) => __TAURI_INVOKE<TaskExecution_Serialize[]>("confirm_task_rollover", { taskIds }, options),
 	dismissTaskRollover: (taskIds: string[], options?: InvokeOptions) => __TAURI_INVOKE<TaskExecution_Serialize[]>("dismiss_task_rollover", { taskIds }, options),
+	captureInboxItem: (input: CreateInboxItemInput_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<InboxItem_Serialize>("capture_inbox_item", { input }, options),
+	getInboxItem: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<InboxItem_Serialize>("get_inbox_item", { id }, options),
+	listInboxItems: (filter: InboxFilter_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<InboxItem_Serialize[]>("list_inbox_items", { filter }, options),
+	listInboxActivity: (inboxItemId: string, options?: InvokeOptions) => __TAURI_INVOKE<ActivityEvent_Serialize[]>("list_inbox_activity", { inboxItemId }, options),
+	updateInboxItem: (input: UpdateInboxItemInput_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<InboxItem_Serialize>("update_inbox_item", { input }, options),
+	archiveInboxItem: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<InboxItem_Serialize>("archive_inbox_item", { id }, options),
+	unarchiveInboxItem: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<InboxItem_Serialize>("unarchive_inbox_item", { id }, options),
+	deleteInboxItem: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("delete_inbox_item", { id }, options),
+	restoreInboxItem: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<InboxItem_Serialize>("restore_inbox_item", { id }, options),
+	convertInboxToTask: (input: ConvertInboxToTaskInput_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<InboxToTaskResult_Serialize>("convert_inbox_to_task", { input }, options),
+	convertInboxToNote: (input: ConvertInboxToNoteInput_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<InboxToNoteResult_Serialize>("convert_inbox_to_note", { input }, options),
+	createNote: (input: CreateNoteInput_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Note_Serialize>("create_note", { input }, options),
+	getNote: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<Note_Serialize>("get_note", { id }, options),
+	listNotes: (filter: NoteFilter_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Note_Serialize[]>("list_notes", { filter }, options),
+	listNoteActivity: (noteId: string, options?: InvokeOptions) => __TAURI_INVOKE<ActivityEvent_Serialize[]>("list_note_activity", { noteId }, options),
+	updateNote: (input: UpdateNoteInput_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Note_Serialize>("update_note", { input }, options),
+	setNotePinned: (id: string, isPinned: boolean, options?: InvokeOptions) => __TAURI_INVOKE<Note_Serialize>("set_note_pinned", { id, isPinned }, options),
+	archiveNote: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<Note_Serialize>("archive_note", { id }, options),
+	unarchiveNote: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<Note_Serialize>("unarchive_note", { id }, options),
+	deleteNote: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("delete_note", { id }, options),
+	restoreNote: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<Note_Serialize>("restore_note", { id }, options),
 };
 
 /** Events */
@@ -67,6 +88,33 @@ export const tauriEvents = {
 };
 
 /* Types */
+/**  Immutable cross-domain audit event record mapped to `activity_events`. */
+export type ActivityEvent = ActivityEvent_Serialize | ActivityEvent_Deserialize;
+
+/**  Immutable cross-domain audit event record mapped to `activity_events`. */
+export type ActivityEvent_Deserialize = {
+	id: string,
+	entityType: string,
+	entityId: string,
+	eventType: string,
+	oldValue?: string | null,
+	newValue?: string | null,
+	occurredAt: string,
+	deviceId: string,
+};
+
+/**  Immutable cross-domain audit event record mapped to `activity_events`. */
+export type ActivityEvent_Serialize = {
+	id: string,
+	entityType: string,
+	entityId: string,
+	eventType: string,
+	oldValue: string | null,
+	newValue: string | null,
+	occurredAt: string,
+	deviceId: string,
+};
+
 /**  Application settings domain entity mapped to `app_settings`. */
 export type AppSettings = {
 	deviceId: string,
@@ -95,6 +143,96 @@ export type AppSettings = {
 };
 
 export type CalendarView = "day" | "week" | "month";
+
+/**  Input for converting an unprocessed Inbox item into a Markdown note. */
+export type ConvertInboxToNoteInput = ConvertInboxToNoteInput_Serialize | ConvertInboxToNoteInput_Deserialize;
+
+/**  Input for converting an unprocessed Inbox item into a Markdown note. */
+export type ConvertInboxToNoteInput_Deserialize = {
+	inboxItemId: string,
+	title?: string | null,
+	body?: string | null,
+	isPinned?: boolean | null,
+};
+
+/**  Input for converting an unprocessed Inbox item into a Markdown note. */
+export type ConvertInboxToNoteInput_Serialize = {
+	inboxItemId: string,
+	title: string | null,
+	body: string | null,
+	isPinned: boolean | null,
+};
+
+/**  Input for converting an unprocessed Inbox item into an ordinary manual task. */
+export type ConvertInboxToTaskInput = ConvertInboxToTaskInput_Serialize | ConvertInboxToTaskInput_Deserialize;
+
+/**  Input for converting an unprocessed Inbox item into an ordinary manual task. */
+export type ConvertInboxToTaskInput_Deserialize = {
+	inboxItemId: string,
+	title?: string | null,
+	description?: string | null,
+	scheduledDate?: string | null,
+	priority?: Priority | null,
+	rolloverPolicy?: RolloverPolicy | null,
+};
+
+/**  Input for converting an unprocessed Inbox item into an ordinary manual task. */
+export type ConvertInboxToTaskInput_Serialize = {
+	inboxItemId: string,
+	title: string | null,
+	description: string | null,
+	scheduledDate: string | null,
+	priority: Priority | null,
+	rolloverPolicy: RolloverPolicy | null,
+};
+
+export type ConvertedEntityType = "task" | "project" | "goal" | "note" | "calendar_event";
+
+/**  Input for capturing a new Inbox item. */
+export type CreateInboxItemInput = CreateInboxItemInput_Serialize | CreateInboxItemInput_Deserialize;
+
+/**  Input for capturing a new Inbox item. */
+export type CreateInboxItemInput_Deserialize = {
+	itemType?: InboxItemType | null,
+	title: string,
+	body?: string | null,
+	scheduledDate?: string | null,
+	priority?: Priority | null,
+};
+
+/**  Input for capturing a new Inbox item. */
+export type CreateInboxItemInput_Serialize = {
+	itemType: InboxItemType | null,
+	title: string,
+	body: string | null,
+	scheduledDate: string | null,
+	priority: Priority | null,
+};
+
+/**  Input for creating a Markdown note. */
+export type CreateNoteInput = CreateNoteInput_Serialize | CreateNoteInput_Deserialize;
+
+/**  Input for creating a Markdown note. */
+export type CreateNoteInput_Deserialize = {
+	title: string,
+	body?: string | null,
+	isPinned?: boolean | null,
+	areaId?: string | null,
+	projectId?: string | null,
+	goalId?: string | null,
+	inboxItemId?: string | null,
+};
+
+/**  Input for creating a Markdown note. */
+export type CreateNoteInput_Serialize = {
+	title: string,
+	body: string | null,
+	isPinned: boolean | null,
+	areaId: string | null,
+	projectId: string | null,
+	goalId: string | null,
+	inboxItemId: string | null,
+};
 
 /**  Input for creating a new manual task. */
 export type CreateTaskInput = CreateTaskInput_Serialize | CreateTaskInput_Deserialize;
@@ -146,7 +284,153 @@ export type ErrorPayload = {
 	message: string,
 };
 
+/**  Query filter for listing Inbox items. */
+export type InboxFilter = InboxFilter_Serialize | InboxFilter_Deserialize;
+
+/**  Query filter for listing Inbox items. */
+export type InboxFilter_Deserialize = {
+	status?: InboxStatus | null,
+	itemType?: InboxItemType | null,
+	includeDeleted?: boolean | null,
+};
+
+/**  Query filter for listing Inbox items. */
+export type InboxFilter_Serialize = {
+	status: InboxStatus | null,
+	itemType: InboxItemType | null,
+	includeDeleted: boolean | null,
+};
+
+/**  Quick capture / Inbox record mapped to `inbox_items`. */
+export type InboxItem = InboxItem_Serialize | InboxItem_Deserialize;
+
+export type InboxItemType = "task" | "idea" | "note" | "reminder";
+
+/**  Quick capture / Inbox record mapped to `inbox_items`. */
+export type InboxItem_Deserialize = {
+	id: string,
+	itemType: InboxItemType,
+	title: string,
+	body?: string | null,
+	status: InboxStatus,
+	scheduledDate?: string | null,
+	priority?: Priority | null,
+	convertedEntityType?: ConvertedEntityType | null,
+	convertedEntityId?: string | null,
+	createdAt: string,
+	updatedAt: string,
+	deletedAt?: string | null,
+	version: number,
+};
+
+/**  Quick capture / Inbox record mapped to `inbox_items`. */
+export type InboxItem_Serialize = {
+	id: string,
+	itemType: InboxItemType,
+	title: string,
+	body: string | null,
+	status: InboxStatus,
+	scheduledDate: string | null,
+	priority: Priority | null,
+	convertedEntityType: ConvertedEntityType | null,
+	convertedEntityId: string | null,
+	createdAt: string,
+	updatedAt: string,
+	deletedAt: string | null,
+	version: number,
+};
+
+export type InboxStatus = "inbox" | "processed" | "archived";
+
+/**  Result returned after atomically converting an Inbox item into a Markdown note. */
+export type InboxToNoteResult = InboxToNoteResult_Serialize | InboxToNoteResult_Deserialize;
+
+/**  Result returned after atomically converting an Inbox item into a Markdown note. */
+export type InboxToNoteResult_Deserialize = {
+	inboxItem: InboxItem_Deserialize,
+	note: Note_Deserialize,
+};
+
+/**  Result returned after atomically converting an Inbox item into a Markdown note. */
+export type InboxToNoteResult_Serialize = {
+	inboxItem: InboxItem_Serialize,
+	note: Note_Serialize,
+};
+
+/**  Result returned after atomically converting an Inbox item into a manual task. */
+export type InboxToTaskResult = InboxToTaskResult_Serialize | InboxToTaskResult_Deserialize;
+
+/**  Result returned after atomically converting an Inbox item into a manual task. */
+export type InboxToTaskResult_Deserialize = {
+	inboxItem: InboxItem_Deserialize,
+	task: TaskExecution_Deserialize,
+};
+
+/**  Result returned after atomically converting an Inbox item into a manual task. */
+export type InboxToTaskResult_Serialize = {
+	inboxItem: InboxItem_Serialize,
+	task: TaskExecution_Serialize,
+};
+
 export type MissedPolicy = "keep_as_missed" | "skip" | "ask";
+
+/**  Markdown note entity mapped to `notes`. */
+export type Note = Note_Serialize | Note_Deserialize;
+
+/**  Query filter for listing Markdown notes. */
+export type NoteFilter = NoteFilter_Serialize | NoteFilter_Deserialize;
+
+/**  Query filter for listing Markdown notes. */
+export type NoteFilter_Deserialize = {
+	status?: NoteStatus | null,
+	isPinned?: boolean | null,
+	search?: string | null,
+	includeDeleted?: boolean | null,
+};
+
+/**  Query filter for listing Markdown notes. */
+export type NoteFilter_Serialize = {
+	status: NoteStatus | null,
+	isPinned: boolean | null,
+	search: string | null,
+	includeDeleted: boolean | null,
+};
+
+export type NoteStatus = "active" | "archived";
+
+/**  Markdown note entity mapped to `notes`. */
+export type Note_Deserialize = {
+	id: string,
+	title: string,
+	body: string,
+	status: NoteStatus,
+	isPinned: boolean,
+	areaId?: string | null,
+	projectId?: string | null,
+	goalId?: string | null,
+	inboxItemId?: string | null,
+	createdAt: string,
+	updatedAt: string,
+	deletedAt?: string | null,
+	version: number,
+};
+
+/**  Markdown note entity mapped to `notes`. */
+export type Note_Serialize = {
+	id: string,
+	title: string,
+	body: string,
+	status: NoteStatus,
+	isPinned: boolean,
+	areaId: string | null,
+	projectId: string | null,
+	goalId: string | null,
+	inboxItemId: string | null,
+	createdAt: string,
+	updatedAt: string,
+	deletedAt: string | null,
+	version: number,
+};
 
 export type Priority = "low" | "medium" | "high" | "urgent";
 
@@ -314,6 +598,54 @@ export type Theme = "dark" | "light" | "system";
 export type TimeFormat = "12h" | "24h";
 
 export type TodayLayout = "timeline" | "grouped_by_plan";
+
+/**  Input for updating an unprocessed Inbox item. */
+export type UpdateInboxItemInput = UpdateInboxItemInput_Serialize | UpdateInboxItemInput_Deserialize;
+
+/**  Input for updating an unprocessed Inbox item. */
+export type UpdateInboxItemInput_Deserialize = {
+	id: string,
+	itemType?: InboxItemType | null,
+	title?: string | null,
+	body?: string | null,
+	scheduledDate?: string | null,
+	priority?: Priority | null,
+};
+
+/**  Input for updating an unprocessed Inbox item. */
+export type UpdateInboxItemInput_Serialize = {
+	id: string,
+	itemType: InboxItemType | null,
+	title: string | null,
+	body: string | null,
+	scheduledDate: string | null,
+	priority: Priority | null,
+};
+
+/**  Input for updating an existing Markdown note. */
+export type UpdateNoteInput = UpdateNoteInput_Serialize | UpdateNoteInput_Deserialize;
+
+/**  Input for updating an existing Markdown note. */
+export type UpdateNoteInput_Deserialize = {
+	id: string,
+	title?: string | null,
+	body?: string | null,
+	isPinned?: boolean | null,
+	areaId?: string | null,
+	projectId?: string | null,
+	goalId?: string | null,
+};
+
+/**  Input for updating an existing Markdown note. */
+export type UpdateNoteInput_Serialize = {
+	id: string,
+	title: string | null,
+	body: string | null,
+	isPinned: boolean | null,
+	areaId: string | null,
+	projectId: string | null,
+	goalId: string | null,
+};
 
 /**  Partial/full input for updating persisted settings. */
 export type UpdateSettingsInput = UpdateSettingsInput_Serialize | UpdateSettingsInput_Deserialize;

@@ -1,0 +1,45 @@
+use serde::{Deserialize, Serialize};
+use specta::Type;
+
+use crate::domain::error::{AppError, AppResult};
+
+/// Supported entity categories recorded in `activity_events`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum ActivityEntityType {
+    InboxItem,
+    Note,
+}
+
+impl ActivityEntityType {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::InboxItem => "inbox_item",
+            Self::Note => "note",
+        }
+    }
+
+    pub fn from_db(value: &str) -> AppResult<Self> {
+        match value {
+            "inbox_item" => Ok(Self::InboxItem),
+            "note" => Ok(Self::Note),
+            _ => Err(AppError::Validation(format!(
+                "Invalid activity entity type: {value}"
+            ))),
+        }
+    }
+}
+
+/// Immutable cross-domain audit event record mapped to `activity_events`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ActivityEvent {
+    pub id: String,
+    pub entity_type: String,
+    pub entity_id: String,
+    pub event_type: String,
+    pub old_value: Option<String>,
+    pub new_value: Option<String>,
+    pub occurred_at: String,
+    pub device_id: String,
+}

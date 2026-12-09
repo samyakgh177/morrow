@@ -10,6 +10,15 @@ use tauri_specta::{Builder, collect_commands, collect_events};
 
 use crate::app_state::AppState;
 use crate::commands::events::DataChanged;
+use crate::commands::inbox::{
+    archive_inbox_item, capture_inbox_item, convert_inbox_to_note, convert_inbox_to_task,
+    delete_inbox_item, get_inbox_item, list_inbox_activity, list_inbox_items,
+    restore_inbox_item, unarchive_inbox_item, update_inbox_item,
+};
+use crate::commands::notes::{
+    archive_note, create_note, delete_note, get_note, list_note_activity, list_notes,
+    restore_note, set_note_pinned, unarchive_note, update_note,
+};
 use crate::commands::rollover::{
     confirm_task_rollover, dismiss_task_rollover, list_pending_rollover_tasks, run_rollover,
 };
@@ -39,6 +48,27 @@ fn specta_builder() -> Builder<tauri::Wry> {
             list_pending_rollover_tasks,
             confirm_task_rollover,
             dismiss_task_rollover,
+            capture_inbox_item,
+            get_inbox_item,
+            list_inbox_items,
+            list_inbox_activity,
+            update_inbox_item,
+            archive_inbox_item,
+            unarchive_inbox_item,
+            delete_inbox_item,
+            restore_inbox_item,
+            convert_inbox_to_task,
+            convert_inbox_to_note,
+            create_note,
+            get_note,
+            list_notes,
+            list_note_activity,
+            update_note,
+            set_note_pinned,
+            archive_note,
+            unarchive_note,
+            delete_note,
+            restore_note,
         ])
         .events(collect_events![DataChanged])
 }
