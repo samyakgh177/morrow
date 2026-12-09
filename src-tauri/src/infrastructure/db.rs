@@ -1,15 +1,13 @@
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard};
 
 use chrono_tz::Tz;
-use r2d2::Pool;
-use r2d2_sqlite::SqliteConnectionManager;
-use rusqlite::{Connection, OpenFlags, params};
+use rusqlite::{Connection, Transaction, TransactionBehavior, params};
 
 use crate::domain::error::{AppError, AppResult};
 use crate::domain::id::IdGenerator;
 use crate::infrastructure::backup::run_online_backup;
-use crate::infrastructure::error_map::{map_io_error, map_pool_error, map_sqlite_error};
+use crate::infrastructure::error_map::{map_io_error, map_sqlite_error};
 use crate::infrastructure::id::UuidV7Generator;
 use crate::infrastructure::migrations::run_migrations;
 
@@ -41,14 +39,34 @@ where
     }
 }
 
-/// Manages the serialized SQLite writer connection and separate read-only connection pool.
-pub struct DatabaseManager {
-    db_path: PathBuf,
-    writer: Mutex<Connection>,
-    read_pool: Pool<SqliteConnectionManager>,
+/// RAII guard restoring `PRAGMA query_only = OFF` when a read transaction finishes or unwinds.
+struct QueryOnlyGuard<'a> {
+    guard: MutexGuard<'a, Connection>,
 }
 
-impl DatabaseManager {
+impl<'a> QueryOnlyGuard<'a> {
+    fn enter(guard: MutexGuard<'a, Connection>) -> AppResult<Self> {
+        guard
+            .execute_batch("PRAGMA query_only = ON;")
+            .map_err(map_sqlite_error)?;
+        Ok(Self { guard })
+    }
+}
+
+impl Drop for QueryOnlyGuard<'_> {
+    fn drop(&mut self) {
+        let _ = self.guard.execute_batch("PRAGMA query_only = OFF;");
+    }
+}
+
+/// Owns the single WAL-configured SQLite connection behind a mutex and exposes consistent
+/// read-snapshot and write-transaction helpers.
+pub struct Database {
+    db_path: PathBuf,
+    conn: Mutex<Connection>,
+}
+
+impl Database {
     /// Opens or initializes a WAL-mode SQLite database at `db_path` using host timezone detection.
     pub fn open(db_path: impl AsRef<Path>) -> AppResult<Self> {
         Self::open_with_timezone_detector(db_path, detect_system_iana_timezone)
@@ -67,30 +85,14 @@ impl DatabaseManager {
             std::fs::create_dir_all(parent).map_err(map_io_error)?;
         }
 
-        let mut writer_conn = Connection::open(&db_path).map_err(map_sqlite_error)?;
-        configure_writer_connection(&writer_conn)?;
-        run_migrations(&mut writer_conn)?;
-        initialize_first_launch_settings(&writer_conn, &UuidV7Generator, tz_detector)?;
-
-        let manager = SqliteConnectionManager::file(&db_path)
-            .with_flags(OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)
-            .with_init(|conn| {
-                conn.execute_batch(
-                    "PRAGMA query_only = ON;
-                     PRAGMA foreign_keys = ON;
-                     PRAGMA busy_timeout = 5000;",
-                )
-            });
-
-        let read_pool = Pool::builder()
-            .max_size(4)
-            .build(manager)
-            .map_err(map_pool_error)?;
+        let mut conn = Connection::open(&db_path).map_err(map_sqlite_error)?;
+        configure_connection(&conn)?;
+        run_migrations(&mut conn)?;
+        initialize_first_launch_settings(&conn, &UuidV7Generator, tz_detector)?;
 
         Ok(Self {
             db_path,
-            writer: Mutex::new(writer_conn),
-            read_pool,
+            conn: Mutex::new(conn),
         })
     }
 
@@ -98,25 +100,67 @@ impl DatabaseManager {
         &self.db_path
     }
 
-    pub fn writer(&self) -> &Mutex<Connection> {
-        &self.writer
+    /// Acquires the database mutex and runs `f` inside a consistent read-only `DEFERRED` transaction.
+    ///
+    /// Callers must never re-enter `Database` methods from inside `f` (no nested locking).
+    pub fn read<F, T>(&self, f: F) -> AppResult<T>
+    where
+        F: FnOnce(&Transaction<'_>) -> AppResult<T>,
+    {
+        let guard = self.conn.lock().map_err(|_| AppError::DbError(None))?;
+        let mut read_guard = QueryOnlyGuard::enter(guard)?;
+        let tx = read_guard
+            .guard
+            .transaction_with_behavior(TransactionBehavior::Deferred)
+            .map_err(map_sqlite_error)?;
+        let res = f(&tx);
+        match res {
+            Ok(val) => {
+                tx.finish().map_err(map_sqlite_error)?;
+                Ok(val)
+            }
+            Err(err) => {
+                let _ = tx.rollback();
+                Err(err)
+            }
+        }
     }
 
-    pub fn read_pool(&self) -> &Pool<SqliteConnectionManager> {
-        &self.read_pool
+    /// Acquires the database mutex and runs `f` inside an atomic `BEGIN IMMEDIATE` transaction.
+    /// Commits only on `Ok`, rolls back on `Err` or unwind, and never permits nested `Database` locking.
+    pub fn transaction<F, T>(&self, f: F) -> AppResult<T>
+    where
+        F: FnOnce(&Transaction<'_>) -> AppResult<T>,
+    {
+        let mut guard = self.conn.lock().map_err(|_| AppError::DbError(None))?;
+        let tx = guard
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(map_sqlite_error)?;
+        match f(&tx) {
+            Ok(val) => {
+                tx.commit().map_err(map_sqlite_error)?;
+                Ok(val)
+            }
+            Err(err) => {
+                let _ = tx.rollback();
+                Err(err)
+            }
+        }
     }
 
-    /// Creates a consistent online backup of the active database while holding the writer lock.
+    /// Creates a consistent online backup of the active database while holding the mutex.
     pub fn create_online_backup(&self, dest_path: &Path) -> AppResult<()> {
-        let guard = self
-            .writer
-            .lock()
-            .map_err(|_| AppError::DbError(None))?;
+        let guard = self.conn.lock().map_err(|_| AppError::DbError(None))?;
         run_online_backup(&guard, dest_path)
+    }
+
+    /// Exposes the underlying mutex for low-level integration tests of SQLite constraints.
+    pub fn raw_connection_mutex(&self) -> &Mutex<Connection> {
+        &self.conn
     }
 }
 
-pub fn configure_writer_connection(conn: &Connection) -> AppResult<()> {
+pub fn configure_connection(conn: &Connection) -> AppResult<()> {
     conn.execute_batch(
         "PRAGMA journal_mode = WAL;
          PRAGMA synchronous = NORMAL;

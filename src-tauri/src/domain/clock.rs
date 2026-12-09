@@ -1,93 +1,27 @@
-use chrono::{DateTime, Duration, NaiveDate, NaiveTime, SecondsFormat, Utc};
+use chrono::{DateTime, Duration, NaiveDate, NaiveTime, SecondsFormat, Timelike, Utc};
 use chrono_tz::Tz;
 
-use crate::domain::error::AppResult;
-use crate::domain::uow::{CommitPreparer, PreparedCommit};
-
-/// Atomic configuration snapshot governing local logical-day calculations.
+/// Configuration governing local logical-day calculations (loaded from SQLite `app_settings`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ClockConfig {
     pub timezone: Tz,
     pub day_start_time: NaiveTime,
 }
 
-/// Injectable clock abstraction for deterministic time and logical-day logic.
+impl ClockConfig {
+    /// Computes the logical calendar date for `now_utc` using this configuration.
+    pub fn logical_day(self, now_utc: DateTime<Utc>) -> NaiveDate {
+        compute_logical_day(now_utc, self.timezone, self.day_start_time)
+    }
+}
+
+/// Stateless injectable clock abstraction returning the current UTC instant.
 pub trait Clock: Send + Sync {
-    /// Returns the current UTC instant.
     fn now_utc(&self) -> DateTime<Utc>;
 
-    /// Returns a consistent atomic configuration snapshot (`timezone` and `day_start_time`).
-    ///
-    /// Implementations backed by synchronized state must fail loudly rather than silently returning
-    /// stale or fabricated defaults if their lock was externally poisoned. Callers that can
-    /// propagate errors should prefer [`Clock::try_config`] and [`Clock::try_logical_today`].
-    fn config(&self) -> ClockConfig;
-
-    /// Fallible configuration snapshot read that surfaces lock poisoning explicitly.
-    fn try_config(&self) -> AppResult<ClockConfig> {
-        Ok(self.config())
-    }
-
-    /// Returns the configured IANA timezone from a single configuration snapshot.
-    fn timezone(&self) -> Tz {
-        self.config().timezone
-    }
-
-    /// Returns the configured logical-day start time from a single configuration snapshot.
-    fn day_start_time(&self) -> NaiveTime {
-        self.config().day_start_time
-    }
-
-    /// Formats a UTC instant as ISO-8601 with millisecond precision.
+    /// Formats the current UTC instant as ISO-8601 with millisecond precision.
     fn now_utc_iso(&self) -> String {
         format_utc_ms(self.now_utc())
-    }
-
-    /// Computes logical Today using one consistent `ClockConfig` snapshot.
-    fn logical_today(&self) -> NaiveDate {
-        let cfg = self.config();
-        compute_logical_day(self.now_utc(), cfg.timezone, cfg.day_start_time)
-    }
-
-    /// Computes logical Today via `try_config()`, propagating lock poisoning as an error.
-    fn try_logical_today(&self) -> AppResult<NaiveDate> {
-        let cfg = self.try_config()?;
-        Ok(compute_logical_day(
-            self.now_utc(),
-            cfg.timezone,
-            cfg.day_start_time,
-        ))
-    }
-}
-
-/// Synchronizes in-memory clock configuration across database commit without exposing persistence internals.
-pub trait ClockConfigSink: Send + Sync {
-    /// Returns a commit preparer that acquires clock synchronization before commit and publishes
-    /// `config` infallibly once SQLite commits.
-    fn prepare_publish(&self, config: ClockConfig) -> Box<dyn CommitPreparer>;
-}
-
-/// No-op clock configuration sink for tests that use a fixed `FakeClock`.
-#[derive(Debug, Default, Clone, Copy)]
-pub struct NoopClockConfigSink;
-
-struct NoopPreparedCommit;
-
-impl<'a> PreparedCommit<'a> for NoopPreparedCommit {
-    fn publish(self: Box<Self>) {}
-}
-
-struct NoopCommitPreparer;
-
-impl CommitPreparer for NoopCommitPreparer {
-    fn prepare<'a>(&'a self) -> AppResult<Box<dyn PreparedCommit<'a> + 'a>> {
-        Ok(Box::new(NoopPreparedCommit))
-    }
-}
-
-impl ClockConfigSink for NoopClockConfigSink {
-    fn prepare_publish(&self, _config: ClockConfig) -> Box<dyn CommitPreparer> {
-        Box::new(NoopCommitPreparer)
     }
 }
 
@@ -105,16 +39,14 @@ pub fn compute_logical_day(now_utc: DateTime<Utc>, tz: Tz, day_start: NaiveTime)
 }
 
 /// Deterministic clock implementation for unit and scenario tests.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Copy)]
 pub struct FakeClock {
     pub now: DateTime<Utc>,
-    pub tz: Tz,
-    pub day_start: NaiveTime,
 }
 
 impl FakeClock {
-    pub fn new(now: DateTime<Utc>, tz: Tz, day_start: NaiveTime) -> Self {
-        Self { now, tz, day_start }
+    pub fn new(now: DateTime<Utc>) -> Self {
+        Self { now }
     }
 }
 
@@ -122,16 +54,7 @@ impl Clock for FakeClock {
     fn now_utc(&self) -> DateTime<Utc> {
         self.now
     }
-
-    fn config(&self) -> ClockConfig {
-        ClockConfig {
-            timezone: self.tz,
-            day_start_time: self.day_start,
-        }
-    }
 }
-
-use chrono::Timelike;
 
 #[cfg(test)]
 mod tests {
@@ -156,5 +79,27 @@ mod tests {
         let day_start = NaiveTime::from_hms_opt(4, 0, 0).unwrap();
         let logical = compute_logical_day(utc_instant, tz, day_start);
         assert_eq!(logical, NaiveDate::from_ymd_opt(2026, 12, 9).unwrap());
+    }
+
+    #[test]
+    fn clock_config_logical_day_handles_dst_spring_forward() {
+        let tz: Tz = "America/New_York".parse().expect("valid tz");
+        let cfg = ClockConfig {
+            timezone: tz,
+            day_start_time: NaiveTime::from_hms_opt(4, 0, 0).unwrap(),
+        };
+        // 2026-03-08 03:30 EDT (07:30Z) after 02:00->03:00 spring forward is still 2026-03-07 logically
+        let before_boundary = Utc.with_ymd_and_hms(2026, 3, 8, 7, 30, 0).unwrap();
+        assert_eq!(
+            cfg.logical_day(before_boundary),
+            NaiveDate::from_ymd_opt(2026, 3, 7).unwrap()
+        );
+
+        // 2026-03-08 04:00 EDT (08:00Z) begins 2026-03-08 logically
+        let at_boundary = Utc.with_ymd_and_hms(2026, 3, 8, 8, 0, 0).unwrap();
+        assert_eq!(
+            cfg.logical_day(at_boundary),
+            NaiveDate::from_ymd_opt(2026, 3, 8).unwrap()
+        );
     }
 }

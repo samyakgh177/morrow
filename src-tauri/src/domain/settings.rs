@@ -3,6 +3,7 @@ use chrono_tz::Tz;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
+use crate::domain::clock::ClockConfig;
 use crate::domain::error::{AppError, AppResult};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -283,6 +284,19 @@ pub struct UpdateSettingsInput {
 }
 
 impl AppSettings {
+    /// Extracts a validated `ClockConfig` snapshot from persisted settings.
+    pub fn clock_config(&self) -> AppResult<ClockConfig> {
+        let timezone = self
+            .timezone
+            .parse::<Tz>()
+            .map_err(|_| AppError::Validation("Timezone must be a valid IANA identifier.".into()))?;
+        let day_start_time = validate_hh_mm(&self.day_start_time)?;
+        Ok(ClockConfig {
+            timezone,
+            day_start_time,
+        })
+    }
+
     /// Applies validated settings updates and returns the updated entity.
     pub fn apply_update(mut self, input: UpdateSettingsInput, now_utc_iso: String) -> AppResult<Self> {
         if let Some(theme) = input.theme {

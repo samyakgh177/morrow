@@ -1,55 +1,47 @@
 use std::sync::Arc;
 
-use chrono_tz::Tz;
+use chrono::NaiveDate;
 
-use crate::domain::clock::{Clock, ClockConfig, ClockConfigSink};
-use crate::domain::error::{AppError, AppResult};
-use crate::domain::settings::{AppSettings, UpdateSettingsInput, validate_hh_mm};
-use crate::domain::uow::{UnitOfWork, UnitOfWorkExt};
+use crate::domain::clock::{Clock, ClockConfig, compute_logical_day};
+use crate::domain::error::AppResult;
+use crate::domain::settings::{AppSettings, UpdateSettingsInput};
+use crate::infrastructure::db::Database;
+use crate::infrastructure::sqlite_repos::settings_repo;
 
-/// Application service coordinating settings reads and transactional updates.
+/// Application service coordinating settings reads, logical-day derivation, and transactional updates.
 pub struct SettingsService {
-    uow: Arc<dyn UnitOfWork>,
+    db: Arc<Database>,
     clock: Arc<dyn Clock>,
-    clock_sink: Arc<dyn ClockConfigSink>,
 }
 
 impl SettingsService {
-    pub fn new(
-        uow: Arc<dyn UnitOfWork>,
-        clock: Arc<dyn Clock>,
-        clock_sink: Arc<dyn ClockConfigSink>,
-    ) -> Self {
-        Self {
-            uow,
-            clock,
-            clock_sink,
-        }
+    pub fn new(db: Arc<Database>, clock: Arc<dyn Clock>) -> Self {
+        Self { db, clock }
     }
 
     pub fn get_settings(&self) -> AppResult<AppSettings> {
-        self.uow.read(|repos| repos.settings().get())
+        self.db.read(|tx| settings_repo::get(tx))
+    }
+
+    pub fn get_clock_config(&self) -> AppResult<ClockConfig> {
+        self.db.read(|tx| settings_repo::get(tx)?.clock_config())
+    }
+
+    pub fn logical_today(&self) -> AppResult<NaiveDate> {
+        let cfg = self.get_clock_config()?;
+        Ok(compute_logical_day(
+            self.clock.now_utc(),
+            cfg.timezone,
+            cfg.day_start_time,
+        ))
     }
 
     pub fn update_settings(&self, input: UpdateSettingsInput) -> AppResult<AppSettings> {
         let now_iso = self.clock.now_utc_iso();
-        self.uow.write(|repos| {
-            let current = repos.settings().get()?;
+        self.db.transaction(|tx| {
+            let current = settings_repo::get(tx)?;
             let updated = current.apply_update(input, now_iso)?;
-            let tz: Tz = updated
-                .timezone
-                .parse()
-                .map_err(|_| AppError::Validation("Timezone must be a valid IANA identifier.".into()))?;
-            let day_start = validate_hh_mm(&updated.day_start_time)?;
-            let saved = repos.settings().update(&updated)?;
-
-            let next_config = ClockConfig {
-                timezone: tz,
-                day_start_time: day_start,
-            };
-            repos.prepare_commit(self.clock_sink.prepare_publish(next_config));
-
-            Ok(saved)
+            settings_repo::update(tx, &updated)
         })
     }
 }

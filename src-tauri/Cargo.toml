@@ -27,8 +27,6 @@ specta = { version = "=2.0.0-rc.29", features = ["derive", "function", "uuid1"] 
 specta-typescript = "=0.0.16"
 rusqlite = { version = "0.43.0", features = ["bundled", "backup"] }
 rusqlite_migration = "2.9.0"
-r2d2 = "0.8.10"
-r2d2_sqlite = "0.38.0"
 uuid = { version = "1.29.3", features = ["v7", "serde"] }
 chrono = { version = "0.4.45", features = ["serde"] }
 chrono-tz = { version = "0.10.4", features = ["serde"] }

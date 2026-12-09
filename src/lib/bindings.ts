@@ -88,8 +88,11 @@ export type DataChanged = {
 
 export type DataDomain = "tasks" | "recurrence" | "habits" | "calendar" | "inbox" | "notes" | "areas" | "goals" | "milestones" | "projects" | "plans" | "timer" | "history" | "settings";
 
-/**  Machine-readable error codes exposed over Tauri IPC. */
-export type ErrorCode = "NOT_FOUND" | "VALIDATION" | "INVALID_TRANSITION" | "TIMER_ALREADY_RUNNING" | "TASK_NOT_ACTIVE" | "TIME_OVERLAP" | "TIME_IN_FUTURE" | "PLAN_ALREADY_ACTIVE" | "PLAN_NOT_READY" | "SESSION_ACTIVE" | "SESSION_NOT_FOUND" | "RECURRENCE_INVALID" | "OCCURRENCE_ALREADY_EXISTS" | "HABIT_TARGET_INVALID" | "NOTE_INVALID" | "GOAL_INVALID" | "MILESTONE_INVALID" | "PROJECT_INVALID" | "CALENDAR_EVENT_INVALID" | "IMPORT_INVALID" | "BACKUP_INVALID" | "DB_ERROR" | "MIGRATION_FAILED" | "IO_ERROR";
+/**
+ *  Machine-readable error codes exposed over Tauri IPC.
+ *  Additional feature-specific variants are added when their milestones are implemented.
+ */
+export type ErrorCode = "NOT_FOUND" | "VALIDATION" | "BACKUP_INVALID" | "DB_ERROR" | "MIGRATION_FAILED" | "IO_ERROR";
 
 /**  User-safe error payload serialized across Tauri commands. */
 export type ErrorPayload = {
