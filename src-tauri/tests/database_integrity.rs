@@ -1,17 +1,20 @@
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Barrier};
 
 use chrono::{NaiveTime, TimeZone, Utc};
-use chrono_tz::{Tz, UTC};
+use chrono_tz::{America, Asia, Europe, Pacific, Tz, UTC};
 use rusqlite::{TransactionBehavior, params};
 use uuid::Uuid;
 
+use morrow_lib::app_state::AppState;
 use morrow_lib::application::settings_service::SettingsService;
-use morrow_lib::domain::clock::{Clock, FakeClock, NoopClockConfigSink};
-use morrow_lib::domain::error::AppError;
-use morrow_lib::domain::settings::{Theme, UpdateSettingsInput, validate_hh_mm};
-use morrow_lib::domain::uow::UnitOfWorkExt;
+use morrow_lib::domain::clock::{Clock, ClockConfig, FakeClock, NoopClockConfigSink};
+use morrow_lib::domain::error::{AppError, AppResult};
+use morrow_lib::domain::settings::{
+    Theme, TimeFormat, TodayLayout, UpdateSettingsInput, WeekStart, validate_hh_mm,
+};
+use morrow_lib::domain::uow::{CommitPreparer, UnitOfWorkExt};
 use morrow_lib::infrastructure::clock::SystemClock;
 use morrow_lib::infrastructure::db::DatabaseManager;
 use morrow_lib::infrastructure::migrations::migrations;
@@ -428,43 +431,209 @@ fn uow_rollback_and_settings_update_and_online_backup_work() {
 }
 
 #[test]
-fn first_launch_initializes_local_timezone_and_preserves_subsequent_configs() {
-    let dir = TempDirGuard::new("m1_tz_init");
-    let db_path = dir.db_path();
+fn uow_write_closure_panic_rolls_back_and_keeps_writer_usable() {
+    let dir = TempDirGuard::new("m1_uow_panic_closure");
+    let db = Arc::new(
+        DatabaseManager::open_with_timezone_detector(dir.db_path(), || Some("UTC".into()))
+            .expect("open db"),
+    );
+    let uow = Arc::new(SqliteUnitOfWork::new(Arc::clone(&db)));
+    let clock = Arc::new(SystemClock::new(ClockConfig {
+        timezone: UTC,
+        day_start_time: NaiveTime::from_hms_opt(4, 0, 0).unwrap(),
+    }));
+    let service = SettingsService::new(uow.clone(), clock.clone(), clock.clone());
 
-    // First initialization detects America/New_York
-    {
-        let db = Arc::new(
-            DatabaseManager::open_with_timezone_detector(&db_path, || {
-                Some("America/New_York".into())
-            })
-            .expect("first open"),
-        );
-        let uow = SqliteUnitOfWork::new(db);
-        let settings = uow.read(|r| r.settings().get()).unwrap();
-        assert_eq!(settings.timezone, "America/New_York");
+    let hook_ran = Arc::new(AtomicBool::new(false));
+    let hook_flag = Arc::clone(&hook_ran);
+
+    let panicked_res: AppResult<()> = uow.write(|repos| {
+        let mut s = repos.settings().get()?;
+        s.theme = Theme::Dark;
+        repos.settings().update(&s)?;
+        repos.on_commit(Box::new(move || {
+            hook_flag.store(true, Ordering::SeqCst);
+        }));
+        panic!("simulated panic inside write closure");
+    });
+
+    assert!(matches!(panicked_res, Err(AppError::TransactionPanicked)));
+    assert!(!hook_ran.load(Ordering::SeqCst));
+
+    // Transaction was rolled back
+    let after_panic = service.get_settings().expect("read after panic");
+    assert_eq!(after_panic.theme, Theme::System);
+    assert_eq!(after_panic.version, 1);
+
+    // Writer mutex remains unpoisoned: subsequent writes and online backups succeed
+    let recovered = service
+        .update_settings(UpdateSettingsInput {
+            theme: Some(Theme::Light),
+            ..Default::default()
+        })
+        .expect("subsequent write succeeds after panic");
+    assert_eq!(recovered.theme, Theme::Light);
+    assert_eq!(recovered.version, 2);
+
+    let backup_path = dir.path.join("post_panic_backup.sqlite");
+    db.create_online_backup(&backup_path)
+        .expect("online backup succeeds after write panic");
+}
+
+#[test]
+fn uow_post_commit_hook_panic_is_isolated_preserves_commit_and_runs_remaining_hooks() {
+    let dir = TempDirGuard::new("m1_uow_panic_hook");
+    let db = Arc::new(
+        DatabaseManager::open_with_timezone_detector(dir.db_path(), || Some("UTC".into()))
+            .expect("open db"),
+    );
+    let uow = Arc::new(SqliteUnitOfWork::new(Arc::clone(&db)));
+    let clock = Arc::new(SystemClock::new(ClockConfig {
+        timezone: UTC,
+        day_start_time: NaiveTime::from_hms_opt(4, 0, 0).unwrap(),
+    }));
+    let service = SettingsService::new(uow.clone(), clock.clone(), clock.clone());
+
+    let unrelated_hook_count = Arc::new(AtomicUsize::new(0));
+    let counter_a = Arc::clone(&unrelated_hook_count);
+    let counter_b = Arc::clone(&unrelated_hook_count);
+
+    let write_res = uow.write(|repos| {
+        let mut s = repos.settings().get()?;
+        s.theme = Theme::Dark;
+        let saved = repos.settings().update(&s)?;
+        repos.on_commit(Box::new(move || {
+            counter_a.fetch_add(1, Ordering::SeqCst);
+        }));
+        repos.on_commit(Box::new(|| {
+            panic!("simulated panic in post-commit hook");
+        }));
+        repos.on_commit(Box::new(move || {
+            counter_b.fetch_add(1, Ordering::SeqCst);
+        }));
+        Ok(saved)
+    });
+
+    // Committed transaction must NOT report rollback
+    let committed = write_res.expect("committed write succeeds despite hook panic");
+    assert_eq!(committed.theme, Theme::Dark);
+    assert_eq!(committed.version, 2);
+
+    // Unrelated hooks still ran, and failure was recorded explicitly
+    assert_eq!(unrelated_hook_count.load(Ordering::SeqCst), 2);
+    assert_eq!(uow.post_commit_failure_count(), 1);
+
+    // Committed DB change is durable
+    let persisted = service.get_settings().expect("read persisted settings");
+    assert_eq!(persisted.theme, Theme::Dark);
+    assert_eq!(persisted.version, 2);
+
+    // Writer remains unpoisoned for subsequent writes and backups
+    let next = service
+        .update_settings(UpdateSettingsInput {
+            day_start_time: Some("06:00".into()),
+            ..Default::default()
+        })
+        .expect("subsequent write succeeds after hook panic");
+    assert_eq!(next.version, 3);
+    assert_eq!(
+        clock.config().day_start_time,
+        NaiveTime::from_hms_opt(6, 0, 0).unwrap()
+    );
+
+    let backup_path = dir.path.join("post_hook_panic_backup.sqlite");
+    db.create_online_backup(&backup_path)
+        .expect("online backup succeeds after hook panic");
+}
+
+#[test]
+fn prepare_commit_failure_aborts_database_commit() {
+    struct FailingPreparer;
+    impl CommitPreparer for FailingPreparer {
+        fn around_commit(
+            self: Box<Self>,
+            _commit_fn: &mut dyn FnMut() -> AppResult<()>,
+        ) -> AppResult<()> {
+            Err(AppError::ClockLockPoisoned)
+        }
     }
 
-    // Subsequent launch must NOT overwrite existing timezone even if detector reports another zone
-    {
-        let db = Arc::new(
-            DatabaseManager::open_with_timezone_detector(&db_path, || {
-                Some("Europe/London".into())
-            })
-            .expect("second open"),
-        );
-        let uow = Arc::new(SqliteUnitOfWork::new(db));
-        let settings = uow.read(|r| r.settings().get()).unwrap();
-        assert_eq!(settings.timezone, "America/New_York");
+    let dir = TempDirGuard::new("m1_preparer_fail");
+    let db = Arc::new(
+        DatabaseManager::open_with_timezone_detector(dir.db_path(), || Some("UTC".into()))
+            .expect("open db"),
+    );
+    let uow = Arc::new(SqliteUnitOfWork::new(db));
 
-        // User explicitly sets timezone to UTC
-        let clock = Arc::new(FakeClock::new(
-            Utc.with_ymd_and_hms(2026, 12, 9, 12, 0, 0).unwrap(),
-            UTC,
-            NaiveTime::from_hms_opt(4, 0, 0).unwrap(),
-        ));
-        let service = SettingsService::new(uow, clock, Arc::new(NoopClockConfigSink));
-        service
+    let res = uow.write(|repos| {
+        let mut s = repos.settings().get()?;
+        s.theme = Theme::Dark;
+        repos.settings().update(&s)?;
+        repos.prepare_commit(Box::new(FailingPreparer));
+        Ok(())
+    });
+
+    assert!(matches!(res, Err(AppError::ClockLockPoisoned)));
+    let current = uow.read(|r| r.settings().get()).unwrap();
+    assert_eq!(current.theme, Theme::System);
+    assert_eq!(current.version, 1);
+}
+
+#[test]
+fn first_launch_and_reopen_via_app_state_initialize_preserve_timezone_and_settings() {
+    // 1. First launch via production AppState::initialize_with_timezone_detector (valid TZ)
+    let dir_valid = TempDirGuard::new("m1_appstate_tz_valid");
+    let expected_device_id: String;
+    {
+        let state = AppState::initialize_with_timezone_detector(&dir_valid.path, || {
+            Some("America/New_York".into())
+        })
+        .expect("first AppState launch");
+        let s = state.settings_service.get_settings().unwrap();
+        assert_eq!(s.timezone, "America/New_York");
+        assert_eq!(state.clock.config().timezone, America::New_York);
+        expected_device_id = s.device_id.clone();
+
+        // Customize unrelated settings too
+        state
+            .settings_service
+            .update_settings(UpdateSettingsInput {
+                theme: Some(Theme::Dark),
+                time_format: Some(TimeFormat::TwelveHour),
+                week_starts_on: Some(WeekStart::Sunday),
+                day_start_time: Some("05:30".into()),
+                today_layout: Some(TodayLayout::GroupedByPlan),
+                ..Default::default()
+            })
+            .unwrap();
+    }
+
+    // 2. Reopen existing DB with different detected TZ -> preserves custom TZ and unrelated settings
+    {
+        let state = AppState::initialize_with_timezone_detector(&dir_valid.path, || {
+            Some("Europe/London".into())
+        })
+        .expect("reopen AppState with custom TZ");
+        let s = state.settings_service.get_settings().unwrap();
+        assert_eq!(s.timezone, "America/New_York");
+        assert_eq!(s.device_id, expected_device_id);
+        assert_eq!(s.theme, Theme::Dark);
+        assert_eq!(s.time_format, TimeFormat::TwelveHour);
+        assert_eq!(s.week_starts_on, WeekStart::Sunday);
+        assert_eq!(s.day_start_time, "05:30");
+        assert_eq!(s.today_layout, TodayLayout::GroupedByPlan);
+        assert_eq!(s.version, 2);
+        assert_eq!(
+            state.clock.config(),
+            ClockConfig {
+                timezone: America::New_York,
+                day_start_time: NaiveTime::from_hms_opt(5, 30, 0).unwrap(),
+            }
+        );
+
+        // User explicitly changes timezone to UTC
+        state
+            .settings_service
             .update_settings(UpdateSettingsInput {
                 timezone: Some("UTC".into()),
                 ..Default::default()
@@ -472,106 +641,117 @@ fn first_launch_initializes_local_timezone_and_preserves_subsequent_configs() {
             .unwrap();
     }
 
-    // Subsequent launch must preserve user-configured "UTC" and not overwrite it
+    // 3. Reopen via production AppState::initialize when explicitly set to UTC -> preserves UTC & settings
     {
-        let db = Arc::new(
-            DatabaseManager::open_with_timezone_detector(&db_path, || {
-                Some("Asia/Tokyo".into())
-            })
-            .expect("third open"),
+        let state = AppState::initialize(&dir_valid.path).expect("reopen via AppState::initialize");
+        let s = state.settings_service.get_settings().unwrap();
+        assert_eq!(s.timezone, "UTC");
+        assert_eq!(s.device_id, expected_device_id);
+        assert_eq!(s.theme, Theme::Dark);
+        assert_eq!(s.time_format, TimeFormat::TwelveHour);
+        assert_eq!(s.week_starts_on, WeekStart::Sunday);
+        assert_eq!(s.day_start_time, "05:30");
+        assert_eq!(s.today_layout, TodayLayout::GroupedByPlan);
+        assert_eq!(s.version, 3);
+        assert_eq!(
+            state.clock.config(),
+            ClockConfig {
+                timezone: UTC,
+                day_start_time: NaiveTime::from_hms_opt(5, 30, 0).unwrap(),
+            }
         );
-        let uow = SqliteUnitOfWork::new(db);
-        let settings = uow.read(|r| r.settings().get()).unwrap();
-        assert_eq!(settings.timezone, "UTC");
+    }
+
+    // 4. First launch with unavailable timezone detection -> falls back to UTC
+    let dir_none = TempDirGuard::new("m1_appstate_tz_none");
+    {
+        let state = AppState::initialize_with_timezone_detector(&dir_none.path, || None)
+            .expect("AppState with None detector");
+        assert_eq!(state.settings_service.get_settings().unwrap().timezone, "UTC");
+        assert_eq!(state.clock.config().timezone, UTC);
+    }
+
+    // 5. First launch with invalid timezone detection -> falls back to UTC
+    let dir_invalid = TempDirGuard::new("m1_appstate_tz_invalid");
+    {
+        let state = AppState::initialize_with_timezone_detector(&dir_invalid.path, || {
+            Some("Mars/Olympus".into())
+        })
+        .expect("AppState with invalid detector");
+        assert_eq!(
+            state.settings_service.get_settings().unwrap().timezone,
+            "UTC"
+        );
+        assert_eq!(state.clock.config().timezone, UTC);
+    }
+
+    // 6. First launch via actual host AppState::initialize(&app_data_dir)
+    let dir_host = TempDirGuard::new("m1_appstate_host");
+    {
+        let state = AppState::initialize(&dir_host.path).expect("host AppState::initialize");
+        let s = state.settings_service.get_settings().unwrap();
+        let parsed: Tz = s.timezone.parse().expect("valid stored IANA tz");
+        assert_eq!(state.clock.config().timezone, parsed);
     }
 }
 
 #[test]
-fn first_launch_falls_back_to_utc_when_timezone_detection_fails_or_invalid() {
-    let dir_none = TempDirGuard::new("m1_tz_none");
-    let db_none = Arc::new(
-        DatabaseManager::open_with_timezone_detector(dir_none.db_path(), || None)
-            .expect("open with None detector"),
-    );
-    let settings_none = SqliteUnitOfWork::new(db_none)
-        .read(|r| r.settings().get())
-        .unwrap();
-    assert_eq!(settings_none.timezone, "UTC");
-
-    let dir_invalid = TempDirGuard::new("m1_tz_invalid");
-    let db_invalid = Arc::new(
-        DatabaseManager::open_with_timezone_detector(dir_invalid.db_path(), || {
-            Some("Mars/Olympus".into())
-        })
-        .expect("open with invalid detector"),
-    );
-    let settings_invalid = SqliteUnitOfWork::new(db_invalid)
-        .read(|r| r.settings().get())
-        .unwrap();
-    assert_eq!(settings_invalid.timezone, "UTC");
-
-    // Default host open detects a valid IANA timezone (or falls back to UTC cleanly)
-    let dir_host = TempDirGuard::new("m1_tz_host");
-    let db_host = Arc::new(DatabaseManager::open(dir_host.db_path()).expect("host open"));
-    let settings_host = SqliteUnitOfWork::new(db_host)
-        .read(|r| r.settings().get())
-        .unwrap();
-    assert!(settings_host.timezone.parse::<Tz>().is_ok());
-}
-
-#[test]
-fn system_clock_updates_atomically_on_commit_under_concurrent_updates() {
+fn clock_config_snapshot_and_db_commit_never_expose_mixed_state_under_concurrency() {
     let dir = TempDirGuard::new("m1_clock_sync");
     let db = Arc::new(
         DatabaseManager::open_with_timezone_detector(dir.db_path(), || Some("UTC".into()))
             .expect("open db"),
     );
     let uow = Arc::new(SqliteUnitOfWork::new(db));
-    let clock = Arc::new(SystemClock::new(
-        UTC,
-        NaiveTime::from_hms_opt(4, 0, 0).unwrap(),
-    ));
-    let service = Arc::new(SettingsService::new(
-        uow,
-        clock.clone(),
-        clock.clone(),
-    ));
+    let clock = Arc::new(SystemClock::new(ClockConfig {
+        timezone: UTC,
+        day_start_time: NaiveTime::from_hms_opt(4, 0, 0).unwrap(),
+    }));
+    let service = Arc::new(SettingsService::new(uow, clock.clone(), clock.clone()));
 
-    // Failed transaction must leave SystemClock unchanged
+    // Failed transaction must leave ClockConfig unchanged
     let failed = service.update_settings(UpdateSettingsInput {
         timezone: Some("America/Chicago".into()),
         day_start_time: Some("99:99".into()),
         ..Default::default()
     });
     assert!(failed.is_err());
-    assert_eq!(clock.timezone(), UTC);
     assert_eq!(
-        clock.day_start_time(),
-        NaiveTime::from_hms_opt(4, 0, 0).unwrap()
+        clock.config(),
+        ClockConfig {
+            timezone: UTC,
+            day_start_time: NaiveTime::from_hms_opt(4, 0, 0).unwrap(),
+        }
     );
 
-    // Concurrent multi-threaded settings updates serialize on the writer lock and sync SystemClock on commit
-    let updates: Vec<(&'static str, &'static str)> = vec![
-        ("America/New_York", "03:00"),
-        ("Europe/Berlin", "04:30"),
-        ("Asia/Tokyo", "05:00"),
-        ("Australia/Sydney", "05:30"),
-        ("America/Los_Angeles", "06:00"),
-        ("Europe/London", "06:30"),
-        ("Asia/Karachi", "07:00"),
-        ("Pacific/Auckland", "07:30"),
+    // Distinct paired (timezone, day_start) configurations: readers must NEVER observe a mixed pair
+    let valid_pairs: Vec<(Tz, &'static str, &'static str)> = vec![
+        (UTC, "UTC", "04:00"),
+        (America::New_York, "America/New_York", "03:00"),
+        (Europe::Berlin, "Europe/Berlin", "04:30"),
+        (Asia::Tokyo, "Asia/Tokyo", "05:00"),
+        (Pacific::Auckland, "Pacific/Auckland", "07:30"),
     ];
 
-    let thread_count = updates.len();
-    let barrier = Arc::new(Barrier::new(thread_count));
-    let mut handles = Vec::with_capacity(thread_count);
+    let writer_specs: Vec<(&'static str, &'static str)> = valid_pairs
+        .iter()
+        .skip(1)
+        .map(|(_, tz_name, ds)| (*tz_name, *ds))
+        .collect();
 
-    for (tz_str, day_start_str) in updates {
+    let writer_count = writer_specs.len();
+    let reader_count = 4;
+    let total_threads = writer_count + reader_count;
+    let barrier = Arc::new(Barrier::new(total_threads));
+    let writers_done = Arc::new(AtomicBool::new(false));
+    let mut handles = Vec::with_capacity(total_threads);
+
+    for (tz_str, day_start_str) in writer_specs {
         let svc = Arc::clone(&service);
         let bar = Arc::clone(&barrier);
         handles.push(std::thread::spawn(move || {
             bar.wait();
-            for _ in 0..3 {
+            for _ in 0..10 {
                 svc.update_settings(UpdateSettingsInput {
                     timezone: Some(tz_str.to_string()),
                     day_start_time: Some(day_start_str.to_string()),
@@ -582,15 +762,42 @@ fn system_clock_updates_atomically_on_commit_under_concurrent_updates() {
         }));
     }
 
+    for _ in 0..reader_count {
+        let clk = Arc::clone(&clock);
+        let bar = Arc::clone(&barrier);
+        let done = Arc::clone(&writers_done);
+        let pairs = valid_pairs.clone();
+        handles.push(std::thread::spawn(move || {
+            bar.wait();
+            while !done.load(Ordering::Acquire) {
+                let snap = clk.try_config().expect("clock lock not poisoned");
+                let is_valid_pair = pairs.iter().any(|(tz, _, ds)| {
+                    snap.timezone == *tz && snap.day_start_time == validate_hh_mm(ds).unwrap()
+                });
+                assert!(
+                    is_valid_pair,
+                    "Observed mixed/torn ClockConfig snapshot: {:?}",
+                    snap
+                );
+                let _ = clk.try_logical_today().expect("logical_today succeeds");
+            }
+        }));
+    }
+
+    for handle in handles.drain(..writer_count) {
+        handle.join().expect("writer thread completes");
+    }
+    writers_done.store(true, Ordering::Release);
     for handle in handles {
-        handle.join().expect("worker thread completes");
+        handle.join().expect("reader thread completes");
     }
 
     let final_db = service.get_settings().expect("read final settings");
-    assert_eq!(final_db.version, 1 + (thread_count as i32) * 3);
-    assert_eq!(clock.timezone().name(), final_db.timezone);
+    assert_eq!(final_db.version, 1 + (writer_count as i32) * 10);
+    let final_snap = clock.config();
+    assert_eq!(final_snap.timezone.name(), final_db.timezone);
     assert_eq!(
-        clock.day_start_time(),
+        final_snap.day_start_time,
         validate_hh_mm(&final_db.day_start_time).unwrap()
     );
 }

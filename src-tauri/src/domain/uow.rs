@@ -12,11 +12,39 @@ pub trait ReadRepos {
     fn settings(&self) -> &dyn SettingsRepository;
 }
 
+/// Coordinates infallible in-memory publication synchronously around database commit.
+///
+/// Implementations acquire any publication lock before `commit_fn()` executes, apply their
+/// state update only if `commit_fn()` returns `Ok(())`, and release the lock before the
+/// serialized writer mutex is released.
+pub trait CommitPreparer: Send {
+    fn around_commit(
+        self: Box<Self>,
+        commit_fn: &mut dyn FnMut() -> AppResult<()>,
+    ) -> AppResult<()>;
+}
+
 /// Atomic read-write repository scope backed by a serialized `BEGIN IMMEDIATE` transaction.
 pub trait WriteRepos {
     fn settings(&self) -> &dyn SettingsRepository;
 
-    /// Registers a hook executed strictly after transaction commit and before releasing the write lock.
+    /// Registers a commit participant bracketing database `COMMIT` (used for atomic lock-coordinated
+    /// in-memory state publication such as `ClockConfig`).
+    fn prepare_commit(&mut self, preparer: Box<dyn CommitPreparer>);
+
+    /// Registers a best-effort side-effect callback executed **after** SQLite `COMMIT` succeeds
+    /// and while the serialized writer lock is still held.
+    ///
+    /// ### Semantics of `on_commit`
+    /// - Hooks execute **only** after the transaction commits durably; failed or panicked write
+    ///   closures never invoke `on_commit` hooks.
+    /// - Hooks **must not** perform critical database persistence (all DB writes belong inside the
+    ///   transaction itself).
+    /// - Each hook is isolated via `catch_unwind`: a panicking hook never poisons the writer mutex,
+    ///   never prevents subsequent hooks from running, and never causes the already-committed
+    ///   transaction to report a rollback.
+    /// - Any hook panic is logged and counted so failed side effects can be inspected or recovered
+    ///   by re-syncing derived in-memory state from SQLite.
     fn on_commit(&mut self, hook: Box<dyn FnOnce() + Send>);
 }
 

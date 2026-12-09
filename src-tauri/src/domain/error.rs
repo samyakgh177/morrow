@@ -108,6 +108,12 @@ pub enum AppError {
     #[error("A database error occurred.")]
     DbError(#[source] Option<Box<dyn std::error::Error + Send + Sync>>),
 
+    #[error("An unexpected error aborted the write transaction.")]
+    TransactionPanicked,
+
+    #[error("Clock configuration lock was poisoned.")]
+    ClockLockPoisoned,
+
     #[error("Database migration failed.")]
     MigrationFailed(#[source] Option<Box<dyn std::error::Error + Send + Sync>>),
 
@@ -141,7 +147,9 @@ impl AppError {
             Self::CalendarEventInvalid(_) => ErrorCode::CalendarEventInvalid,
             Self::ImportInvalid(_) => ErrorCode::ImportInvalid,
             Self::BackupInvalid(_) => ErrorCode::BackupInvalid,
-            Self::DbError(_) => ErrorCode::DbError,
+            Self::DbError(_) | Self::TransactionPanicked | Self::ClockLockPoisoned => {
+                ErrorCode::DbError
+            }
             Self::MigrationFailed(_) => ErrorCode::MigrationFailed,
             Self::IoError(_) => ErrorCode::IoError,
         }
@@ -151,6 +159,13 @@ impl AppError {
     pub fn to_payload(&self) -> ErrorPayload {
         let message = match self {
             Self::DbError(_) => "An internal database error occurred.".to_string(),
+            Self::TransactionPanicked => {
+                "An unexpected internal error occurred and the transaction was rolled back."
+                    .to_string()
+            }
+            Self::ClockLockPoisoned => {
+                "Internal clock state is unavailable due to a synchronization error.".to_string()
+            }
             Self::MigrationFailed(_) => "Failed to initialize or upgrade the local database.".to_string(),
             Self::IoError(_) => "Failed to read or write local application files.".to_string(),
             other => other.to_string(),

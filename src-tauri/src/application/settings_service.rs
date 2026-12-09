@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use chrono_tz::Tz;
 
-use crate::domain::clock::{Clock, ClockConfigSink};
+use crate::domain::clock::{Clock, ClockConfig, ClockConfigSink};
 use crate::domain::error::{AppError, AppResult};
 use crate::domain::settings::{AppSettings, UpdateSettingsInput, validate_hh_mm};
 use crate::domain::uow::{UnitOfWork, UnitOfWorkExt};
@@ -43,10 +43,11 @@ impl SettingsService {
             let day_start = validate_hh_mm(&updated.day_start_time)?;
             let saved = repos.settings().update(&updated)?;
 
-            let sink = Arc::clone(&self.clock_sink);
-            repos.on_commit(Box::new(move || {
-                sink.update_config(tz, day_start);
-            }));
+            let next_config = ClockConfig {
+                timezone: tz,
+                day_start_time: day_start,
+            };
+            repos.prepare_commit(self.clock_sink.prepare_publish(next_config));
 
             Ok(saved)
         })

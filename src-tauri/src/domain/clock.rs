@@ -1,39 +1,86 @@
 use chrono::{DateTime, Duration, NaiveDate, NaiveTime, SecondsFormat, Utc};
 use chrono_tz::Tz;
 
+use crate::domain::error::AppResult;
+use crate::domain::uow::CommitPreparer;
+
+/// Atomic configuration snapshot governing local logical-day calculations.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ClockConfig {
+    pub timezone: Tz,
+    pub day_start_time: NaiveTime,
+}
+
 /// Injectable clock abstraction for deterministic time and logical-day logic.
 pub trait Clock: Send + Sync {
     /// Returns the current UTC instant.
     fn now_utc(&self) -> DateTime<Utc>;
 
-    /// Returns the configured IANA timezone.
-    fn timezone(&self) -> Tz;
+    /// Returns a consistent atomic configuration snapshot (`timezone` and `day_start_time`).
+    fn config(&self) -> ClockConfig;
 
-    /// Returns the configured logical-day start time (default 04:00).
-    fn day_start_time(&self) -> NaiveTime;
+    /// Fallible configuration snapshot read that surfaces lock poisoning explicitly.
+    fn try_config(&self) -> AppResult<ClockConfig> {
+        Ok(self.config())
+    }
+
+    /// Returns the configured IANA timezone from a single configuration snapshot.
+    fn timezone(&self) -> Tz {
+        self.config().timezone
+    }
+
+    /// Returns the configured logical-day start time from a single configuration snapshot.
+    fn day_start_time(&self) -> NaiveTime {
+        self.config().day_start_time
+    }
 
     /// Formats a UTC instant as ISO-8601 with millisecond precision.
     fn now_utc_iso(&self) -> String {
         format_utc_ms(self.now_utc())
     }
 
-    /// Computes logical Today for the given timezone and day-start boundary.
+    /// Computes logical Today using one consistent `ClockConfig` snapshot.
     fn logical_today(&self) -> NaiveDate {
-        compute_logical_day(self.now_utc(), self.timezone(), self.day_start_time())
+        let cfg = self.config();
+        compute_logical_day(self.now_utc(), cfg.timezone, cfg.day_start_time)
+    }
+
+    /// Computes logical Today via `try_config()`, propagating lock poisoning as an error.
+    fn try_logical_today(&self) -> AppResult<NaiveDate> {
+        let cfg = self.try_config()?;
+        Ok(compute_logical_day(
+            self.now_utc(),
+            cfg.timezone,
+            cfg.day_start_time,
+        ))
     }
 }
 
-/// Sink notified only after a settings transaction commits successfully.
+/// Synchronizes in-memory clock configuration across database commit without exposing persistence internals.
 pub trait ClockConfigSink: Send + Sync {
-    fn update_config(&self, timezone: Tz, day_start: NaiveTime);
+    /// Prepares an atomic commit participant that locks clock publication around DB commit.
+    fn prepare_publish(&self, config: ClockConfig) -> Box<dyn CommitPreparer>;
 }
 
 /// No-op clock configuration sink for tests that use a fixed `FakeClock`.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct NoopClockConfigSink;
 
+struct NoopCommitPreparer;
+
+impl CommitPreparer for NoopCommitPreparer {
+    fn around_commit(
+        self: Box<Self>,
+        commit_fn: &mut dyn FnMut() -> AppResult<()>,
+    ) -> AppResult<()> {
+        commit_fn()
+    }
+}
+
 impl ClockConfigSink for NoopClockConfigSink {
-    fn update_config(&self, _timezone: Tz, _day_start: NaiveTime) {}
+    fn prepare_publish(&self, _config: ClockConfig) -> Box<dyn CommitPreparer> {
+        Box::new(NoopCommitPreparer)
+    }
 }
 
 /// Formats a UTC instant using millisecond ISO-8601 precision.
@@ -68,12 +115,11 @@ impl Clock for FakeClock {
         self.now
     }
 
-    fn timezone(&self) -> Tz {
-        self.tz
-    }
-
-    fn day_start_time(&self) -> NaiveTime {
-        self.day_start
+    fn config(&self) -> ClockConfig {
+        ClockConfig {
+            timezone: self.tz,
+            day_start_time: self.day_start,
+        }
     }
 }
 
