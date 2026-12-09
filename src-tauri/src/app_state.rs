@@ -1,6 +1,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
+use crate::application::rollover_service::RolloverService;
 use crate::application::settings_service::SettingsService;
 use crate::application::task_service::TaskService;
 use crate::domain::error::AppResult;
@@ -14,6 +15,7 @@ pub struct AppState {
     pub clock: Arc<SystemClock>,
     pub settings_service: Arc<SettingsService>,
     pub task_service: Arc<TaskService>,
+    pub rollover_service: Arc<RolloverService>,
 }
 
 impl AppState {
@@ -37,13 +39,15 @@ impl AppState {
         let clock = Arc::new(SystemClock);
         let ids = Arc::new(UuidV7Generator);
         let settings_service = Arc::new(SettingsService::new(Arc::clone(&db), clock.clone()));
-        let task_service = Arc::new(TaskService::new(Arc::clone(&db), clock.clone(), ids));
+        let task_service = Arc::new(TaskService::new(Arc::clone(&db), clock.clone(), ids.clone()));
+        let rollover_service = Arc::new(RolloverService::new(Arc::clone(&db), clock.clone(), ids));
 
         Ok(Self {
             db,
             clock,
             settings_service,
             task_service,
+            rollover_service,
         })
     }
 }

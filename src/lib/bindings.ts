@@ -19,6 +19,10 @@ export const commands = {
 	restoreTask: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<TaskExecution_Serialize>("restore_task", { id }, options),
 	duplicateTask: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<TaskExecution_Serialize>("duplicate_task", { id }, options),
 	reorderTasks: (taskIds: string[], options?: InvokeOptions) => __TAURI_INVOKE<null>("reorder_tasks", { taskIds }, options),
+	runRollover: (options?: InvokeOptions) => __TAURI_INVOKE<RolloverSummary_Serialize>("run_rollover", undefined, options),
+	listPendingRolloverTasks: (options?: InvokeOptions) => __TAURI_INVOKE<TaskExecution_Serialize[]>("list_pending_rollover_tasks", undefined, options),
+	confirmTaskRollover: (taskIds: string[], options?: InvokeOptions) => __TAURI_INVOKE<TaskExecution_Serialize[]>("confirm_task_rollover", { taskIds }, options),
+	dismissTaskRollover: (taskIds: string[], options?: InvokeOptions) => __TAURI_INVOKE<TaskExecution_Serialize[]>("dismiss_task_rollover", { taskIds }, options),
 };
 
 /** Events */
@@ -166,6 +170,25 @@ export type RescheduleTaskInput_Serialize = {
 };
 
 export type RolloverPolicy = "carry_forward" | "ask" | "never";
+
+/**  Result of running explicit rollover for the current logical day. */
+export type RolloverSummary = RolloverSummary_Serialize | RolloverSummary_Deserialize;
+
+/**  Result of running explicit rollover for the current logical day. */
+export type RolloverSummary_Deserialize = {
+	logicalToday: string,
+	autoRolloverEnabled: boolean,
+	carriedOver: TaskExecution_Deserialize[],
+	pendingAsks: TaskExecution_Deserialize[],
+};
+
+/**  Result of running explicit rollover for the current logical day. */
+export type RolloverSummary_Serialize = {
+	logicalToday: string,
+	autoRolloverEnabled: boolean,
+	carriedOver: TaskExecution_Serialize[],
+	pendingAsks: TaskExecution_Serialize[],
+};
 
 /**  Immutable audit event record mapped to `task_events`. */
 export type TaskEvent = TaskEvent_Serialize | TaskEvent_Deserialize;

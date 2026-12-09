@@ -10,6 +10,9 @@ use tauri_specta::{Builder, collect_commands, collect_events};
 
 use crate::app_state::AppState;
 use crate::commands::events::DataChanged;
+use crate::commands::rollover::{
+    confirm_task_rollover, dismiss_task_rollover, list_pending_rollover_tasks, run_rollover,
+};
 use crate::commands::settings::{get_settings, update_settings};
 use crate::commands::tasks::{
     create_task, delete_task, duplicate_task, get_task, list_task_events, list_tasks,
@@ -32,6 +35,10 @@ fn specta_builder() -> Builder<tauri::Wry> {
             restore_task,
             duplicate_task,
             reorder_tasks,
+            run_rollover,
+            list_pending_rollover_tasks,
+            confirm_task_rollover,
+            dismiss_task_rollover,
         ])
         .events(collect_events![DataChanged])
 }

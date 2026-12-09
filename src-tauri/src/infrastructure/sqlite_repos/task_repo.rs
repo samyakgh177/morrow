@@ -136,6 +136,35 @@ pub fn list(conn: &Connection, filter: &TaskFilter) -> AppResult<Vec<TaskExecuti
     Ok(out)
 }
 
+/// Lists active incomplete manual tasks scheduled strictly before `logical_today`.
+pub fn list_overdue_manual_candidates(
+    conn: &Connection,
+    logical_today: &str,
+) -> AppResult<Vec<TaskExecution>> {
+    let sql = format!(
+        "SELECT {TASK_SELECT_COLUMNS}
+         FROM task_executions
+         WHERE source = 'manual'
+           AND deleted_at IS NULL
+           AND status IN ('todo', 'in_progress')
+           AND scheduled_date IS NOT NULL
+           AND scheduled_date < ?1
+         ORDER BY scheduled_date ASC, sort_order ASC, created_at ASC"
+    );
+
+    let mut stmt = conn.prepare(&sql).map_err(map_sqlite_error)?;
+    let mapped = stmt
+        .query_map(params![logical_today], RawTaskRow::from_row)
+        .map_err(map_sqlite_error)?;
+
+    let mut out = Vec::new();
+    for item in mapped {
+        let raw = item.map_err(map_sqlite_error)?;
+        out.push(raw.into_domain()?);
+    }
+    Ok(out)
+}
+
 /// Updates an active manual task and increments `version` explicitly.
 pub fn update_manual(tx: &Transaction<'_>, task: &TaskExecution) -> AppResult<TaskExecution> {
     let affected = tx

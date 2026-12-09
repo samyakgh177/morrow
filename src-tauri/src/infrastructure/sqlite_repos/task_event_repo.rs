@@ -31,7 +31,7 @@ pub fn list_for_task(conn: &Connection, task_execution_id: &str) -> AppResult<Ve
             "SELECT id, task_execution_id, event_type, old_value, new_value, occurred_at, device_id
              FROM task_events
              WHERE task_execution_id = ?1
-             ORDER BY occurred_at ASC, id ASC",
+             ORDER BY occurred_at ASC, rowid ASC",
         )
         .map_err(map_sqlite_error)?;
 
