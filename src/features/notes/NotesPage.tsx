@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import {
   Archive,
   ArchiveRestore,
@@ -53,14 +53,11 @@ export function NotesPage() {
   const [newBody, setNewBody] = useState("");
   const [newPinned, setNewPinned] = useState(false);
 
-  // Track which note's draft is currently loaded so refetches do not overwrite unsaved edits.
-  const [loadedNoteId, setLoadedNoteId] = useState<string | null>(null);
-  const [savedBaseline, setSavedBaseline] = useState<{ title: string; body: string }>({
-    title: "",
-    body: "",
-  });
-  const [editTitle, setEditTitle] = useState("");
-  const [editBody, setEditBody] = useState("");
+  // Per-note unsaved drafts keyed by note ID so filter switches, refetches, and
+  // metadata mutations never overwrite or cross-contaminate drafts.
+  const [draftsById, setDraftsById] = useState<
+    Record<string, { title: string; body: string }>
+  >({});
 
   const {
     data: notes = [],
@@ -76,35 +73,25 @@ export function NotesPage() {
   const selectedNote: Note | null =
     notes.find((n) => n.id === selectedId) ?? notes[0] ?? null;
 
-  useEffect(() => {
-    if (!selectedNote) {
-      if (loadedNoteId !== null) {
-        setLoadedNoteId(null);
-        setSavedBaseline({ title: "", body: "" });
-        setEditTitle("");
-        setEditBody("");
+  const activeDraft = selectedNote ? draftsById[selectedNote.id] : undefined;
+  const editTitle = activeDraft?.title ?? selectedNote?.title ?? "";
+  const editBody = activeDraft?.body ?? selectedNote?.body ?? "";
+
+  const updateDraft = (note: Note, patch: Partial<{ title: string; body: string }>) => {
+    setDraftsById((prev) => {
+      const existing = prev[note.id];
+      const next = {
+        title: patch.title ?? existing?.title ?? note.title,
+        body: patch.body ?? existing?.body ?? note.body,
+      };
+      if (next.title === note.title && next.body === note.body) {
+        if (!(note.id in prev)) return prev;
+        const { [note.id]: _removed, ...rest } = prev;
+        return rest;
       }
-      return;
-    }
-
-    if (selectedNote.id !== loadedNoteId) {
-      setLoadedNoteId(selectedNote.id);
-      setSavedBaseline({ title: selectedNote.title, body: selectedNote.body });
-      setEditTitle(selectedNote.title);
-      setEditBody(selectedNote.body);
-      return;
-    }
-
-    const isDirty = editTitle !== savedBaseline.title || editBody !== savedBaseline.body;
-    const serverChanged =
-      selectedNote.title !== savedBaseline.title || selectedNote.body !== savedBaseline.body;
-
-    if (!isDirty && serverChanged) {
-      setSavedBaseline({ title: selectedNote.title, body: selectedNote.body });
-      setEditTitle(selectedNote.title);
-      setEditBody(selectedNote.body);
-    }
-  }, [selectedNote, loadedNoteId, savedBaseline, editTitle, editBody]);
+      return { ...prev, [note.id]: next };
+    });
+  };
 
   const {
     data: activityEvents,
@@ -158,9 +145,11 @@ export function NotesPage() {
         title: editTitle,
         body: editBody,
       });
-      setSavedBaseline({ title: saved.title, body: saved.body });
-      setEditTitle(saved.title);
-      setEditBody(saved.body);
+      setDraftsById((prev) => {
+        if (!(saved.id in prev)) return prev;
+        const { [saved.id]: _cleared, ...rest } = prev;
+        return rest;
+      });
     } catch (err) {
       setActionError(getErrorMessage(err, "Failed to update note."));
     }
@@ -523,7 +512,7 @@ export function NotesPage() {
                       type="text"
                       aria-label="Edit note title"
                       value={editTitle}
-                      onChange={(e) => setEditTitle(e.target.value)}
+                      onChange={(e) => updateDraft(selectedNote, { title: e.target.value })}
                       className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-1.5 text-sm"
                     />
                   </label>
@@ -536,7 +525,7 @@ export function NotesPage() {
                       rows={10}
                       aria-label="Edit note Markdown source"
                       value={editBody}
-                      onChange={(e) => setEditBody(e.target.value)}
+                      onChange={(e) => updateDraft(selectedNote, { body: e.target.value })}
                       className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 font-mono text-xs leading-relaxed"
                     />
                   </label>

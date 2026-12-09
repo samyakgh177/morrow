@@ -332,4 +332,191 @@ describe("NotesPage", () => {
     });
     expect(screen.getByLabelText("Edit note Markdown source")).toHaveValue("# Saved second body");
   });
+
+  it("Test A: preserves unsaved draft when archiving under Active filter and switching to Archived", async () => {
+    const user = userEvent.setup();
+    let serverNotes: Note_Serialize[] = [
+      makeNote({ id: "note-a", title: "Note A", body: "# Original A", status: "active" }),
+      makeNote({ id: "note-b", title: "Note B", body: "# Original B", status: "active" }),
+    ];
+
+    vi.mocked(commands.listNotes).mockImplementation(async (filter) =>
+      serverNotes
+        .filter((n) => (filter.includeDeleted ? true : n.deletedAt === null))
+        .filter((n) => (filter.status ? n.status === filter.status : true))
+        .map((n) => ({ ...n })),
+    );
+    vi.mocked(commands.archiveNote).mockImplementation(async (id) => {
+      serverNotes = serverNotes.map((n) =>
+        n.id === id ? { ...n, status: "archived", version: n.version + 1 } : n,
+      );
+      return serverNotes.find((n) => n.id === id)!;
+    });
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <AppProviders queryClient={client} enableRolloverLifecycle={false}>
+        <NotesPage />
+      </AppProviders>,
+    );
+
+    const bodyBox = await screen.findByLabelText("Edit note Markdown source");
+    await user.clear(bodyBox);
+    await user.type(bodyBox, "# Unsaved A draft before archive");
+
+    // Archive Note A -> disappears from Active filter
+    await user.click(screen.getByRole("button", { name: "Archive" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("button", { name: /Note A/i })).not.toBeInTheDocument();
+    });
+    // Editor now displays Note B's own persisted body, not Note A's draft
+    expect(screen.getByLabelText("Edit note Markdown source")).toHaveValue("# Original B");
+
+    // Switch to Archived filter and select Note A -> unsaved draft is restored
+    await user.click(screen.getByRole("tab", { name: "archived" }));
+    await user.click(await screen.findByRole("button", { name: /Note A/i }));
+    expect(await screen.findByLabelText("Edit note Markdown source")).toHaveValue(
+      "# Unsaved A draft before archive",
+    );
+  });
+
+  it("Tests B, C & D: keeps independent per-note drafts across switches and clears only saved note baseline", async () => {
+    const user = userEvent.setup();
+    let serverNotes: Note_Serialize[] = [
+      makeNote({ id: "note-a", title: "Note A", body: "# Persisted A" }),
+      makeNote({ id: "note-b", title: "Note B", body: "# Persisted B" }),
+    ];
+
+    vi.mocked(commands.listNotes).mockImplementation(async () =>
+      serverNotes.map((n) => ({ ...n })),
+    );
+    vi.mocked(commands.updateNote).mockImplementation(async (input) => {
+      serverNotes = serverNotes.map((n) =>
+        n.id === input.id
+          ? {
+              ...n,
+              title: input.title ?? n.title,
+              body: input.body ?? n.body,
+              version: n.version + 1,
+            }
+          : n,
+      );
+      return serverNotes.find((n) => n.id === input.id)!;
+    });
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <AppProviders queryClient={client} enableRolloverLifecycle={false}>
+        <NotesPage />
+      </AppProviders>,
+    );
+
+    // Edit Note A title & body
+    const titleBox = await screen.findByLabelText("Edit note title");
+    const bodyBox = screen.getByLabelText("Edit note Markdown source");
+    await user.clear(titleBox);
+    await user.type(titleBox, "Draft Title A");
+    await user.clear(bodyBox);
+    await user.type(bodyBox, "# Draft Body A");
+
+    // Switch to Note B -> shows B's persisted content, then edit B
+    await user.click(screen.getByRole("button", { name: /Note B/i }));
+    expect(await screen.findByLabelText("Edit note title")).toHaveValue("Note B");
+    expect(screen.getByLabelText("Edit note Markdown source")).toHaveValue("# Persisted B");
+
+    await user.clear(screen.getByLabelText("Edit note Markdown source"));
+    await user.type(screen.getByLabelText("Edit note Markdown source"), "# Draft Body B");
+
+    // Return to Note A -> both unsaved title and body preserved
+    await user.click(screen.getByRole("button", { name: /Note A/i }));
+    expect(await screen.findByLabelText("Edit note title")).toHaveValue("Draft Title A");
+    expect(screen.getByLabelText("Edit note Markdown source")).toHaveValue("# Draft Body A");
+
+    // Return to Note B -> B's draft preserved, then save B
+    await user.click(screen.getByRole("button", { name: /Note B/i }));
+    expect(await screen.findByLabelText("Edit note Markdown source")).toHaveValue("# Draft Body B");
+    await user.click(screen.getByRole("button", { name: "Save Note" }));
+
+    await waitFor(() => {
+      expect(commands.updateNote).toHaveBeenCalledWith(
+        expect.objectContaining({ id: "note-b", body: "# Draft Body B" }),
+      );
+    });
+
+    // Trigger refetch of notes -> B keeps saved content, no stale dirty draft
+    await client.invalidateQueries({ queryKey: ["notes"] });
+    expect(await screen.findByLabelText("Edit note Markdown source")).toHaveValue("# Draft Body B");
+
+    // Saving B did not affect A's unsaved draft
+    await user.click(screen.getByRole("button", { name: /Note A/i }));
+    expect(await screen.findByLabelText("Edit note title")).toHaveValue("Draft Title A");
+    expect(screen.getByLabelText("Edit note Markdown source")).toHaveValue("# Draft Body A");
+  });
+
+  it("Test E: synchronizes clean editor when server content updates on refetch", async () => {
+    let serverBody = "# Initial server body";
+    vi.mocked(commands.listNotes).mockImplementation(async () => [
+      makeNote({ id: "note-1", title: "Sync Note", body: serverBody }),
+    ]);
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <AppProviders queryClient={client} enableRolloverLifecycle={false}>
+        <NotesPage />
+      </AppProviders>,
+    );
+
+    expect(await screen.findByLabelText("Edit note Markdown source")).toHaveValue(
+      "# Initial server body",
+    );
+
+    // Server updates while editor is clean
+    serverBody = "# Updated server body";
+    await client.invalidateQueries({ queryKey: ["notes"] });
+
+    await waitFor(() => {
+      expect(screen.getByLabelText("Edit note Markdown source")).toHaveValue(
+        "# Updated server body",
+      );
+    });
+  });
+
+  it("Test F: preserves draft when note disappears from search filter and restores when visible again", async () => {
+    const user = userEvent.setup();
+    const noteA = makeNote({ id: "note-a", title: "Alpha Spec", body: "# Original Alpha" });
+    const noteB = makeNote({ id: "note-b", title: "Beta Spec", body: "# Original Beta" });
+
+    vi.mocked(commands.listNotes).mockImplementation(async (filter) => {
+      const q = (filter.search ?? "").trim().toLowerCase();
+      return [noteA, noteB]
+        .filter((n) => !q || n.title.toLowerCase().includes(q) || n.body.toLowerCase().includes(q))
+        .map((n) => ({ ...n }));
+    });
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <AppProviders queryClient={client} enableRolloverLifecycle={false}>
+        <NotesPage />
+      </AppProviders>,
+    );
+
+    const bodyBox = await screen.findByLabelText("Edit note Markdown source");
+    await user.clear(bodyBox);
+    await user.type(bodyBox, "# Unsaved Alpha draft");
+
+    // Filter to Beta -> Alpha disappears, Beta shows its own persisted content (never Alpha's draft)
+    const searchInput = screen.getByLabelText("Search notes");
+    await user.type(searchInput, "Beta");
+    await waitFor(() => {
+      expect(screen.queryByRole("button", { name: /Alpha Spec/i })).not.toBeInTheDocument();
+    });
+    expect(screen.getByLabelText("Edit note Markdown source")).toHaveValue("# Original Beta");
+
+    // Clear search -> Alpha becomes visible again and its unsaved draft is restored
+    await user.clear(searchInput);
+    await user.click(await screen.findByRole("button", { name: /Alpha Spec/i }));
+    expect(await screen.findByLabelText("Edit note Markdown source")).toHaveValue(
+      "# Unsaved Alpha draft",
+    );
+  });
 });
