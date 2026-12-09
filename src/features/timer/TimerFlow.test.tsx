@@ -16,6 +16,7 @@ import {
   computeElapsedSeconds,
   configuredLocalInputToUtcIso,
   formatElapsedDuration,
+  resolveConfiguredDateAndTimeRange,
   utcIsoToConfiguredLocalInput,
 } from "./time-format";
 
@@ -459,6 +460,97 @@ describe("GlobalTimerBar, TaskRow switching, TaskTimeLogsDrawer & lifecycle sync
     fireEvent.click(screen.getByRole("button", { name: "Delete time log log-1" }));
     await waitFor(() => {
       expect(mockCommands.deleteManualTimeLog).toHaveBeenCalledWith("log-1", 1);
+    });
+  });
+
+  it("focuses End time, pre-fills +30m, updates duration, and handles midnight crossing", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date("2026-12-10T12:00:00.000Z"));
+    mockCommands.getActiveTimer.mockResolvedValue(null);
+    mockCommands.getTaskTimeSummary.mockResolvedValue({
+      taskExecutionId: "task-1",
+      accumulatedClosedSeconds: 0,
+      activeTimer: null,
+      logs: [],
+    });
+    mockCommands.getTask.mockResolvedValue(makeTask());
+    mockCommands.createManualTimeLog.mockResolvedValue({
+      id: "log-midnight",
+      taskExecutionId: "task-1",
+      entryType: "manual",
+      startAt: "2026-12-10T04:45:00.000Z",
+      endAt: "2026-12-10T05:15:00.000Z",
+      durationSeconds: 1800,
+      note: "Late night",
+      createdAt: "2026-12-10T05:16:00.000Z",
+      updatedAt: "2026-12-10T05:16:00.000Z",
+      deletedAt: null,
+      version: 1,
+    });
+
+    // Pure range helper unit check for midnight crossing in America/New_York (UTC-5)
+    const midnightResolved = resolveConfiguredDateAndTimeRange({
+      date: "2026-12-09",
+      startTime: "23:45",
+      endTime: "00:15",
+      timeZone: "America/New_York",
+    });
+    expect(midnightResolved).toEqual({
+      ok: true,
+      startUtcIso: "2026-12-10T04:45:00.000Z",
+      endUtcIso: "2026-12-10T05:15:00.000Z",
+      endDate: "2026-12-10",
+      crossesMidnight: true,
+      durationSeconds: 1800,
+    });
+
+    const client = makeTestClient();
+    render(
+      <QueryClientProvider client={client}>
+        <AppShell>
+          <div>Workspace</div>
+        </AppShell>
+      </QueryClientProvider>,
+    );
+
+    act(() => {
+      useUiStore.getState().openTaskTimeLogs("task-1");
+    });
+
+    const dateInput = (await screen.findByLabelText("Date")) as HTMLInputElement;
+    const startInput = screen.getByLabelText("Start time") as HTMLInputElement;
+    const endInput = screen.getByLabelText("End time") as HTMLInputElement;
+
+    fireEvent.change(dateInput, { target: { value: "2026-12-09" } });
+    fireEvent.change(startInput, { target: { value: "23:45" } });
+
+    // Pre-fills End time to +30m (00:15) and focuses End time input automatically
+    expect(endInput.value).toBe("00:15");
+    expect(document.activeElement).toBe(endInput);
+    expect(screen.getByTestId("create-duration-preview")).toHaveTextContent(
+      "Duration: 30m (+1 day)",
+    );
+
+    // Adjust End time -> duration recalculates live
+    fireEvent.change(endInput, { target: { value: "01:00" } });
+    expect(screen.getByTestId("create-duration-preview")).toHaveTextContent(
+      "Duration: 1h 15m (+1 day)",
+    );
+
+    fireEvent.change(endInput, { target: { value: "00:15" } });
+    fireEvent.change(screen.getByLabelText("Note (optional)"), {
+      target: { value: "Late night" },
+    });
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Log Time" }));
+    });
+
+    expect(mockCommands.createManualTimeLog).toHaveBeenCalledWith({
+      taskExecutionId: "task-1",
+      startAt: "2026-12-10T04:45:00.000Z",
+      endAt: "2026-12-10T05:15:00.000Z",
+      note: "Late night",
     });
   });
 });

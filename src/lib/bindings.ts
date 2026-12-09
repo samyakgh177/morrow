@@ -54,6 +54,20 @@ export const commands = {
 	deleteManualTimeLog: (id: string, expectedVersion: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("delete_manual_time_log", { id, expectedVersion }, options),
 	listTaskTimeLogs: (taskExecutionId: string, options?: InvokeOptions) => __TAURI_INVOKE<TaskTimeLog_Serialize[]>("list_task_time_logs", { taskExecutionId }, options),
 	getTaskTimeSummary: (taskExecutionId: string, options?: InvokeOptions) => __TAURI_INVOKE<TaskTimeSummary_Serialize>("get_task_time_summary", { taskExecutionId }, options),
+	createRecurringTask: (input: CreateRecurringTaskInput_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<RecurringSeriesView_Serialize>("create_recurring_task", { input }, options),
+	getRecurringSeries: (recurringTaskId: string, options?: InvokeOptions) => __TAURI_INVOKE<RecurringSeriesView_Serialize>("get_recurring_series", { recurringTaskId }, options),
+	listRecurringSeries: (includeDeleted: boolean | null, statusFilter: RecurringTaskStatus | null, options?: InvokeOptions) => __TAURI_INVOKE<RecurringSeriesView_Serialize[]>("list_recurring_series", { includeDeleted, statusFilter }, options),
+	listOccurrencesForSeries: (recurringTaskId: string, includeDeleted: boolean | null, options?: InvokeOptions) => __TAURI_INVOKE<TaskExecution_Serialize[]>("list_occurrences_for_series", { recurringTaskId, includeDeleted }, options),
+	evaluateRecurrence: (options?: InvokeOptions) => __TAURI_INVOKE<RecurrenceEvaluationResult_Serialize>("evaluate_recurrence", undefined, options),
+	pauseRecurringSeries: (recurringTaskId: string, options?: InvokeOptions) => __TAURI_INVOKE<RecurringSeriesView_Serialize>("pause_recurring_series", { recurringTaskId }, options),
+	resumeRecurringSeries: (recurringTaskId: string, options?: InvokeOptions) => __TAURI_INVOKE<RecurringSeriesView_Serialize>("resume_recurring_series", { recurringTaskId }, options),
+	endRecurringSeries: (recurringTaskId: string, options?: InvokeOptions) => __TAURI_INVOKE<RecurringSeriesView_Serialize>("end_recurring_series", { recurringTaskId }, options),
+	deleteRecurringSeries: (recurringTaskId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("delete_recurring_series", { recurringTaskId }, options),
+	setRecurringOccurrenceStatus: (occurrenceId: string, status: TaskStatus, options?: InvokeOptions) => __TAURI_INVOKE<OccurrenceStatusOutcome_Serialize>("set_recurring_occurrence_status", { occurrenceId, status }, options),
+	updateRecurringOccurrence: (input: UpdateRecurringOccurrenceInput_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<TaskExecution_Serialize>("update_recurring_occurrence", { input }, options),
+	updateRecurringSeries: (input: UpdateRecurringSeriesInput_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<RecurringSeriesView_Serialize>("update_recurring_series", { input }, options),
+	deleteRecurringOccurrence: (occurrenceId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("delete_recurring_occurrence", { occurrenceId }, options),
+	restoreRecurringOccurrence: (occurrenceId: string, options?: InvokeOptions) => __TAURI_INVOKE<TaskExecution_Serialize>("restore_recurring_occurrence", { occurrenceId }, options),
 };
 
 /** Events */
@@ -283,6 +297,54 @@ export type CreateNoteInput_Serialize = {
 	inboxItemId: string | null,
 };
 
+export type CreateRecurringTaskInput = CreateRecurringTaskInput_Serialize | CreateRecurringTaskInput_Deserialize;
+
+export type CreateRecurringTaskInput_Deserialize = {
+	title: string,
+	description?: string | null,
+	priority?: Priority | null,
+	plannedStart?: string | null,
+	plannedEnd?: string | null,
+	estimatedMinutes?: number | null,
+	notes?: string | null,
+	areaId?: string | null,
+	projectId?: string | null,
+	goalId?: string | null,
+	missedPolicy?: MissedPolicy | null,
+	frequency: RecurrenceFrequency,
+	intervalValue?: number | null,
+	weekdays?: RecurrenceWeekday[] | null,
+	monthDay?: number | null,
+	monthLastDay?: boolean | null,
+	timezone?: string | null,
+	startDate: string,
+	endDate?: string | null,
+	maxOccurrences?: number | null,
+};
+
+export type CreateRecurringTaskInput_Serialize = {
+	title: string,
+	description: string | null,
+	priority: Priority | null,
+	plannedStart: string | null,
+	plannedEnd: string | null,
+	estimatedMinutes: number | null,
+	notes: string | null,
+	areaId: string | null,
+	projectId: string | null,
+	goalId: string | null,
+	missedPolicy: MissedPolicy | null,
+	frequency: RecurrenceFrequency,
+	intervalValue: number | null,
+	weekdays: RecurrenceWeekday[] | null,
+	monthDay: number | null,
+	monthLastDay: boolean | null,
+	timezone: string | null,
+	startDate: string,
+	endDate: string | null,
+	maxOccurrences: number | null,
+};
+
 /**  Input for creating a new manual task. */
 export type CreateTaskInput = CreateTaskInput_Serialize | CreateTaskInput_Deserialize;
 
@@ -481,7 +543,139 @@ export type Note_Serialize = {
 	version: number,
 };
 
+export type OccurrenceStatusOutcome = OccurrenceStatusOutcome_Serialize | OccurrenceStatusOutcome_Deserialize;
+
+export type OccurrenceStatusOutcome_Deserialize = {
+	occurrence: TaskExecution_Deserialize,
+	stoppedActiveTimer: boolean,
+};
+
+export type OccurrenceStatusOutcome_Serialize = {
+	occurrence: TaskExecution_Serialize,
+	stoppedActiveTimer: boolean,
+};
+
 export type Priority = "low" | "medium" | "high" | "urgent";
+
+export type RecurrenceEditScope = "this_occurrence_only" | "this_and_future" | "entire_series_future_only";
+
+export type RecurrenceEvaluationResult = RecurrenceEvaluationResult_Serialize | RecurrenceEvaluationResult_Deserialize;
+
+export type RecurrenceEvaluationResult_Deserialize = {
+	generatedCount: number,
+	autoMissedCount: number,
+	autoSkippedCount: number,
+	catchupRemaining: boolean,
+	pendingMissedPrompts: TaskExecution_Deserialize[],
+	stoppedActiveTimer: boolean,
+};
+
+export type RecurrenceEvaluationResult_Serialize = {
+	generatedCount: number,
+	autoMissedCount: number,
+	autoSkippedCount: number,
+	catchupRemaining: boolean,
+	pendingMissedPrompts: TaskExecution_Serialize[],
+	stoppedActiveTimer: boolean,
+};
+
+export type RecurrenceFrequency = "daily" | "weekly" | "monthly" | "yearly" | "interval";
+
+export type RecurrenceRule = RecurrenceRule_Serialize | RecurrenceRule_Deserialize;
+
+export type RecurrenceRule_Deserialize = {
+	id: string,
+	recurringTaskId: string,
+	frequency: RecurrenceFrequency,
+	intervalValue: number,
+	weekdays: RecurrenceWeekday[],
+	monthDay?: number | null,
+	monthLastDay: boolean,
+	timezone: string,
+	startDate: string,
+	endDate?: string | null,
+	maxOccurrences?: number | null,
+	catchupCursorDate?: string | null,
+	createdAt: string,
+	updatedAt: string,
+	version: number,
+};
+
+export type RecurrenceRule_Serialize = {
+	id: string,
+	recurringTaskId: string,
+	frequency: RecurrenceFrequency,
+	intervalValue: number,
+	weekdays: RecurrenceWeekday[],
+	monthDay: number | null,
+	monthLastDay: boolean,
+	timezone: string,
+	startDate: string,
+	endDate: string | null,
+	maxOccurrences: number | null,
+	catchupCursorDate: string | null,
+	createdAt: string,
+	updatedAt: string,
+	version: number,
+};
+
+export type RecurrenceWeekday = "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun";
+
+export type RecurringSeriesView = RecurringSeriesView_Serialize | RecurringSeriesView_Deserialize;
+
+export type RecurringSeriesView_Deserialize = {
+	definition: RecurringTask_Deserialize,
+	rule: RecurrenceRule_Deserialize,
+};
+
+export type RecurringSeriesView_Serialize = {
+	definition: RecurringTask_Serialize,
+	rule: RecurrenceRule_Serialize,
+};
+
+export type RecurringTask = RecurringTask_Serialize | RecurringTask_Deserialize;
+
+export type RecurringTaskStatus = "active" | "paused" | "ended";
+
+export type RecurringTask_Deserialize = {
+	id: string,
+	title: string,
+	description?: string | null,
+	priority: Priority,
+	plannedStart?: string | null,
+	plannedEnd?: string | null,
+	estimatedMinutes?: number | null,
+	notes?: string | null,
+	areaId?: string | null,
+	projectId?: string | null,
+	goalId?: string | null,
+	status: RecurringTaskStatus,
+	missedPolicy: MissedPolicy,
+	createdAt: string,
+	updatedAt: string,
+	deletedAt?: string | null,
+	version: number,
+};
+
+export type RecurringTask_Serialize = {
+	id: string,
+	title: string,
+	description: string | null,
+	priority: Priority,
+	plannedStart: string | null,
+	plannedEnd: string | null,
+	estimatedMinutes: number | null,
+	notes: string | null,
+	areaId: string | null,
+	projectId: string | null,
+	goalId: string | null,
+	status: RecurringTaskStatus,
+	missedPolicy: MissedPolicy,
+	createdAt: string,
+	updatedAt: string,
+	deletedAt: string | null,
+	version: number,
+};
 
 /**  Input for rescheduling a manual task's date and/or planned times. */
 export type RescheduleTaskInput = RescheduleTaskInput_Serialize | RescheduleTaskInput_Deserialize;
@@ -798,6 +992,80 @@ export type UpdateNoteInput_Serialize = {
 	areaId: string | null,
 	projectId: string | null,
 	goalId: string | null,
+};
+
+export type UpdateRecurringOccurrenceInput = UpdateRecurringOccurrenceInput_Serialize | UpdateRecurringOccurrenceInput_Deserialize;
+
+export type UpdateRecurringOccurrenceInput_Deserialize = {
+	occurrenceId: string,
+	title?: string | null,
+	description?: string | null,
+	priority?: Priority | null,
+	scheduledDate?: string | null,
+	plannedStart?: string | null,
+	plannedEnd?: string | null,
+	estimatedMinutes?: number | null,
+	notes?: string | null,
+};
+
+export type UpdateRecurringOccurrenceInput_Serialize = {
+	occurrenceId: string,
+	title: string | null,
+	description: string | null,
+	priority: Priority | null,
+	scheduledDate: string | null,
+	plannedStart: string | null,
+	plannedEnd: string | null,
+	estimatedMinutes: number | null,
+	notes: string | null,
+};
+
+export type UpdateRecurringSeriesInput = UpdateRecurringSeriesInput_Serialize | UpdateRecurringSeriesInput_Deserialize;
+
+export type UpdateRecurringSeriesInput_Deserialize = {
+	recurringTaskId: string,
+	scope: RecurrenceEditScope,
+	anchorDate?: string | null,
+	title?: string | null,
+	description?: string | null,
+	priority?: Priority | null,
+	plannedStart?: string | null,
+	plannedEnd?: string | null,
+	estimatedMinutes?: number | null,
+	notes?: string | null,
+	missedPolicy?: MissedPolicy | null,
+	frequency?: RecurrenceFrequency | null,
+	intervalValue?: number | null,
+	weekdays?: RecurrenceWeekday[] | null,
+	monthDay?: number | null,
+	monthLastDay?: boolean | null,
+	timezone?: string | null,
+	startDate?: string | null,
+	endDate?: string | null,
+	maxOccurrences?: number | null,
+};
+
+export type UpdateRecurringSeriesInput_Serialize = {
+	recurringTaskId: string,
+	scope: RecurrenceEditScope,
+	anchorDate: string | null,
+	title: string | null,
+	description: string | null,
+	priority: Priority | null,
+	plannedStart: string | null,
+	plannedEnd: string | null,
+	estimatedMinutes: number | null,
+	notes: string | null,
+	missedPolicy: MissedPolicy | null,
+	frequency: RecurrenceFrequency | null,
+	intervalValue: number | null,
+	weekdays: RecurrenceWeekday[] | null,
+	monthDay: number | null,
+	monthLastDay: boolean | null,
+	timezone: string | null,
+	startDate: string | null,
+	endDate: string | null,
+	maxOccurrences: number | null,
 };
 
 /**  Partial/full input for updating persisted settings. */

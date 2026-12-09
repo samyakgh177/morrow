@@ -623,7 +623,7 @@ pub fn validate_optional_estimate(minutes: Option<i32>) -> AppResult<()> {
     Ok(())
 }
 
-fn normalize_optional_text(raw: Option<String>) -> Option<String> {
+pub fn normalize_optional_text(raw: Option<String>) -> Option<String> {
     raw.and_then(|s| {
         let trimmed = s.trim();
         if trimmed.is_empty() {

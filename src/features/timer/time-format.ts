@@ -227,3 +227,137 @@ export function configuredLocalInputToUtcIso(
   const earliestUtcMs = Math.min(...exactMatches);
   return { ok: true, utcIso: new Date(earliestUtcMs).toISOString() };
 }
+
+/** Returns `YYYY-MM-DD` for `nowMs` in Morrow's configured `timeZone`. */
+export function configuredDateInputForInstant(nowMs: number, timeZone: string): string {
+  const p = formatPartsInTimeZone(nowMs, timeZone);
+  return `${pad4(p.year)}-${pad2(p.month)}-${pad2(p.day)}`;
+}
+
+/** Splits a `YYYY-MM-DDTHH:mm:ss.SSS` string into `{ date, time }` for Date + Time inputs. */
+export function splitConfiguredLocalInput(localInput: string): { date: string; time: string } {
+  const [date = "", time = ""] = localInput.split("T");
+  return { date, time };
+}
+
+/** Advances a `YYYY-MM-DD` calendar date by 1 day using pure calendar math. */
+export function nextCalendarDate(dateStr: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr.trim());
+  if (!match) return dateStr;
+  const y = Number.parseInt(match[1], 10);
+  const m = Number.parseInt(match[2], 10);
+  const d = Number.parseInt(match[3], 10);
+  const next = new Date(Date.UTC(y, m - 1, d + 1));
+  return `${pad4(next.getUTCFullYear())}-${pad2(next.getUTCMonth() + 1)}-${pad2(next.getUTCDate())}`;
+}
+
+function parseTimeClockMs(raw: string): {
+  hour: number;
+  minute: number;
+  second: number;
+  millisecond: number;
+  hasSeconds: boolean;
+  hasMs: boolean;
+  clockMs: number;
+} | null {
+  const match = /^(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?$/.exec(raw.trim());
+  if (!match) return null;
+  const hour = Number.parseInt(match[1], 10);
+  const minute = Number.parseInt(match[2], 10);
+  const second = match[3] ? Number.parseInt(match[3], 10) : 0;
+  const millisecond = match[4] ? Number.parseInt(match[4].padEnd(3, "0"), 10) : 0;
+  if (hour > 23 || minute > 59 || second > 59 || millisecond > 999) return null;
+  const clockMs = ((hour * 60 + minute) * 60 + second) * 1000 + millisecond;
+  return {
+    hour,
+    minute,
+    second,
+    millisecond,
+    hasSeconds: Boolean(match[3]),
+    hasMs: Boolean(match[4]),
+    clockMs,
+  };
+}
+
+/** Adds `minutesToAdd` to a `HH:mm(:ss.SSS)` time string, wrapping past midnight. */
+export function addMinutesToTimeString(
+  timeStr: string,
+  minutesToAdd: number,
+): { time: string; crossesMidnight: boolean } | null {
+  const parsed = parseTimeClockMs(timeStr);
+  if (!parsed) return null;
+  const totalMinutes = parsed.hour * 60 + parsed.minute + minutesToAdd;
+  const crossesMidnight = totalMinutes >= 1440;
+  const wrapped = ((totalMinutes % 1440) + 1440) % 1440;
+  const nextHour = Math.floor(wrapped / 60);
+  const nextMinute = wrapped % 60;
+  let formatted = `${pad2(nextHour)}:${pad2(nextMinute)}`;
+  if (parsed.hasSeconds) {
+    formatted += `:${pad2(parsed.second)}`;
+    if (parsed.hasMs) {
+      formatted += `.${pad3(parsed.millisecond)}`;
+    }
+  }
+  return { time: formatted, crossesMidnight };
+}
+
+/**
+ * Resolves a shared `date` + `startTime` + `endTime` interval in Morrow's configured `timeZone`.
+ * Automatically rolls `endDate` to `nextCalendarDate(date)` when `endTime < startTime` (crossing midnight).
+ */
+export function resolveConfiguredDateAndTimeRange({
+  date,
+  startTime,
+  endTime,
+  timeZone,
+}: {
+  date: string;
+  startTime: string;
+  endTime: string;
+  timeZone: string;
+}):
+  | {
+      ok: true;
+      startUtcIso: string;
+      endUtcIso: string;
+      endDate: string;
+      crossesMidnight: boolean;
+      durationSeconds: number;
+    }
+  | { ok: false; error: string } {
+  if (!date.trim() || !startTime.trim() || !endTime.trim()) {
+    return { ok: false, error: "Select a date, start time, and end time." };
+  }
+
+  const parsedStartClock = parseTimeClockMs(startTime);
+  const parsedEndClock = parseTimeClockMs(endTime);
+  if (!parsedStartClock || !parsedEndClock) {
+    return { ok: false, error: "Enter valid start and end times." };
+  }
+
+  const crossesMidnight = parsedEndClock.clockMs < parsedStartClock.clockMs;
+  const endDate = crossesMidnight ? nextCalendarDate(date) : date;
+
+  const startResult = configuredLocalInputToUtcIso(`${date}T${startTime}`, timeZone);
+  if (!startResult.ok) return startResult;
+
+  const endResult = configuredLocalInputToUtcIso(`${endDate}T${endTime}`, timeZone);
+  if (!endResult.ok) return endResult;
+
+  const startMs = Date.parse(startResult.utcIso);
+  const endMs = Date.parse(endResult.utcIso);
+  const durationSeconds = Math.floor((endMs - startMs) / 1000);
+
+  if (endMs <= startMs || durationSeconds < 1) {
+    return { ok: false, error: "Manual time entries must be at least 1 second long." };
+  }
+
+  return {
+    ok: true,
+    startUtcIso: startResult.utcIso,
+    endUtcIso: endResult.utcIso,
+    endDate,
+    crossesMidnight,
+    durationSeconds,
+  };
+}

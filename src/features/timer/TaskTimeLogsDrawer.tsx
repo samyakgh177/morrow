@@ -6,11 +6,14 @@ import { getErrorMessage } from "../../lib/errors";
 import { queryKeys } from "../../lib/query-keys";
 import { useUiStore } from "../../stores/ui-store";
 import {
+  addMinutesToTimeString,
   computeElapsedSeconds,
-  configuredLocalInputToUtcIso,
+  configuredDateInputForInstant,
   formatElapsedDuration,
   formatSummaryDuration,
   formatTimestampInTimeZone,
+  resolveConfiguredDateAndTimeRange,
+  splitConfiguredLocalInput,
   utcIsoToConfiguredLocalInput,
 } from "./time-format";
 import {
@@ -43,16 +46,20 @@ export function TaskTimeLogsDrawer() {
   const deleteMutation = useDeleteManualTimeLogMutation();
 
   const [nowMs, setNowMs] = useState(() => Date.now());
-  const [startLocal, setStartLocal] = useState("");
-  const [endLocal, setEndLocal] = useState("");
+  const [entryDate, setEntryDate] = useState("");
+  const [startTime, setStartTime] = useState("");
+  const [endTime, setEndTime] = useState("");
   const [noteInput, setNoteInput] = useState("");
   const [createError, setCreateError] = useState<string | null>(null);
 
   const [editingLogId, setEditingLogId] = useState<string | null>(null);
-  const [editInitialStartLocal, setEditInitialStartLocal] = useState("");
-  const [editInitialEndLocal, setEditInitialEndLocal] = useState("");
-  const [editStartLocal, setEditStartLocal] = useState("");
-  const [editEndLocal, setEditEndLocal] = useState("");
+  const [editInitialDate, setEditInitialDate] = useState("");
+  const [editInitialEndDate, setEditInitialEndDate] = useState("");
+  const [editInitialStartTime, setEditInitialStartTime] = useState("");
+  const [editInitialEndTime, setEditInitialEndTime] = useState("");
+  const [editDate, setEditDate] = useState("");
+  const [editStartTime, setEditStartTime] = useState("");
+  const [editEndTime, setEditEndTime] = useState("");
   const [editInitialNote, setEditInitialNote] = useState("");
   const [editNote, setEditNote] = useState("");
   const [editClearNote, setEditClearNote] = useState(false);
@@ -61,6 +68,7 @@ export function TaskTimeLogsDrawer() {
 
   const drawerRef = useRef<HTMLDivElement | null>(null);
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
+  const endTimeInputRef = useRef<HTMLInputElement | null>(null);
 
   const isOpen = taskId !== null;
   const isBusy =
@@ -76,8 +84,9 @@ export function TaskTimeLogsDrawer() {
 
   useEffect(() => {
     if (!isOpen) {
-      setStartLocal("");
-      setEndLocal("");
+      setEntryDate("");
+      setStartTime("");
+      setEndTime("");
       setNoteInput("");
       setCreateError(null);
       setEditingLogId(null);
@@ -85,10 +94,12 @@ export function TaskTimeLogsDrawer() {
       setRowError(null);
       return undefined;
     }
-    setNowMs(Date.now());
+    const now = Date.now();
+    setNowMs(now);
+    setEntryDate(configuredDateInputForInstant(now, timeZone));
     const id = window.setInterval(() => setNowMs(Date.now()), 1000);
     return () => window.clearInterval(id);
-  }, [isOpen]);
+  }, [isOpen, timeZone]);
 
   if (!taskId) {
     return null;
@@ -98,44 +109,82 @@ export function TaskTimeLogsDrawer() {
     ? computeElapsedSeconds(summary.activeTimer.startAt, nowMs)
     : null;
   const canAddManualEntry =
-    task === undefined || (task.deletedAt === null && (task.status === "todo" || task.status === "in_progress"));
+    task === undefined ||
+    (task.deletedAt === null && (task.status === "todo" || task.status === "in_progress"));
+
+  const createPreview =
+    entryDate && startTime && endTime
+      ? resolveConfiguredDateAndTimeRange({
+          date: entryDate,
+          startTime,
+          endTime,
+          timeZone,
+        })
+      : null;
+
+  const editPreview =
+    editDate && editStartTime && editEndTime
+      ? resolveConfiguredDateAndTimeRange({
+          date: editDate,
+          startTime: editStartTime,
+          endTime: editEndTime,
+          timeZone,
+        })
+      : null;
+
+  const handleStartTimeChange = (nextStartTime: string) => {
+    setStartTime(nextStartTime);
+    setCreateError(null);
+    if (!nextStartTime) return;
+
+    const plus30 = addMinutesToTimeString(nextStartTime, 30);
+    if (plus30) {
+      setEndTime(plus30.time);
+    }
+
+    const endInput = endTimeInputRef.current;
+    if (endInput) {
+      endInput.focus();
+      try {
+        (endInput as HTMLInputElement & { showPicker?: () => void }).showPicker?.();
+      } catch {
+        // Ignore if browser/test environment disallows programmatic showPicker().
+      }
+    }
+  };
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     setCreateError(null);
 
-    const parsedStart = configuredLocalInputToUtcIso(startLocal, timeZone);
-    if (!parsedStart.ok) {
-      setCreateError(parsedStart.error);
-      return;
-    }
-    const parsedEnd = configuredLocalInputToUtcIso(endLocal, timeZone);
-    if (!parsedEnd.ok) {
-      setCreateError(parsedEnd.error);
+    const resolved = resolveConfiguredDateAndTimeRange({
+      date: entryDate,
+      startTime,
+      endTime,
+      timeZone,
+    });
+    if (!resolved.ok) {
+      setCreateError(resolved.error);
       return;
     }
 
-    const startMs = Date.parse(parsedStart.utcIso);
-    const endMs = Date.parse(parsedEnd.utcIso);
+    const startMs = Date.parse(resolved.startUtcIso);
+    const endMs = Date.parse(resolved.endUtcIso);
     const currentMs = Date.now();
     if (startMs > currentMs || endMs > currentMs) {
       setCreateError("Manual time entries cannot have start or end timestamps in the future.");
-      return;
-    }
-    if (endMs <= startMs || Math.floor((endMs - startMs) / 1000) < 1) {
-      setCreateError("Manual time entries must be at least 1 second long.");
       return;
     }
 
     try {
       await createMutation.mutateAsync({
         taskExecutionId: taskId,
-        startAt: parsedStart.utcIso,
-        endAt: parsedEnd.utcIso,
+        startAt: resolved.startUtcIso,
+        endAt: resolved.endUtcIso,
         note: noteInput.trim() || null,
       });
-      setStartLocal("");
-      setEndLocal("");
+      setStartTime("");
+      setEndTime("");
       setNoteInput("");
     } catch (err) {
       setCreateError(getErrorMessage(err, "Failed to log manual time entry."));
@@ -145,14 +194,22 @@ export function TaskTimeLogsDrawer() {
   const beginEdit = (log: TaskTimeLog) => {
     setEditError(null);
     setRowError(null);
-    const initialStart = utcIsoToConfiguredLocalInput(log.startAt, timeZone);
-    const initialEnd = log.endAt ? utcIsoToConfiguredLocalInput(log.endAt, timeZone) : "";
+    const startParts = splitConfiguredLocalInput(
+      utcIsoToConfiguredLocalInput(log.startAt, timeZone),
+    );
+    const endParts = log.endAt
+      ? splitConfiguredLocalInput(utcIsoToConfiguredLocalInput(log.endAt, timeZone))
+      : { date: startParts.date, time: "" };
     const initialNote = log.note ?? "";
+
     setEditingLogId(log.id);
-    setEditInitialStartLocal(initialStart);
-    setEditInitialEndLocal(initialEnd);
-    setEditStartLocal(initialStart);
-    setEditEndLocal(initialEnd);
+    setEditInitialDate(startParts.date);
+    setEditInitialEndDate(endParts.date);
+    setEditInitialStartTime(startParts.time);
+    setEditInitialEndTime(endParts.time);
+    setEditDate(startParts.date);
+    setEditStartTime(startParts.time);
+    setEditEndTime(endParts.time);
     setEditInitialNote(initialNote);
     setEditNote(initialNote);
     setEditClearNote(false);
@@ -162,26 +219,31 @@ export function TaskTimeLogsDrawer() {
     e.preventDefault();
     setEditError(null);
 
-    let nextStartAt: string | undefined;
-    let nextEndAt: string | undefined;
+    const startUnchanged = editDate === editInitialDate && editStartTime === editInitialStartTime;
+    const resolved =
+      startUnchanged && editEndTime === editInitialEndTime
+        ? null
+        : resolveConfiguredDateAndTimeRange({
+            date: editDate,
+            startTime: editStartTime,
+            endTime: editEndTime,
+            timeZone,
+          });
 
-    if (editStartLocal !== editInitialStartLocal) {
-      const parsedStart = configuredLocalInputToUtcIso(editStartLocal, timeZone);
-      if (!parsedStart.ok) {
-        setEditError(parsedStart.error);
-        return;
-      }
-      nextStartAt = parsedStart.utcIso;
+    if (resolved && !resolved.ok) {
+      setEditError(resolved.error);
+      return;
     }
 
-    if (editEndLocal !== editInitialEndLocal) {
-      const parsedEnd = configuredLocalInputToUtcIso(editEndLocal, timeZone);
-      if (!parsedEnd.ok) {
-        setEditError(parsedEnd.error);
-        return;
-      }
-      nextEndAt = parsedEnd.utcIso;
-    }
+    const nextStartAt =
+      !startUnchanged && resolved && resolved.ok ? resolved.startUtcIso : undefined;
+    const endUnchanged =
+      resolved === null ||
+      (resolved.ok &&
+        resolved.endDate === editInitialEndDate &&
+        editEndTime === editInitialEndTime);
+    const nextEndAt =
+      !endUnchanged && resolved && resolved.ok ? resolved.endUtcIso : undefined;
 
     const effectiveStartMs = Date.parse(nextStartAt ?? log.startAt);
     const effectiveEndMs = Date.parse(nextEndAt ?? log.endAt ?? "");
@@ -303,36 +365,74 @@ export function TaskTimeLogsDrawer() {
               onSubmit={handleCreate}
               className="space-y-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3.5"
             >
-              <div className="flex items-center gap-1.5 text-xs font-semibold">
-                <Plus className="h-3.5 w-3.5 text-[var(--accent)]" />
-                <span>Add Manual Time Entry</span>
+              <div className="flex items-center justify-between gap-2 text-xs font-semibold">
+                <div className="flex items-center gap-1.5">
+                  <Plus className="h-3.5 w-3.5 text-[var(--accent)]" />
+                  <span>Add Manual Time Entry</span>
+                </div>
+                {createPreview && createPreview.ok && (
+                  <span
+                    data-testid="create-duration-preview"
+                    className="rounded-full bg-[var(--bg-muted)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-primary)]"
+                  >
+                    Duration: {formatSummaryDuration(createPreview.durationSeconds)}
+                    {createPreview.crossesMidnight ? " (+1 day)" : ""}
+                  </span>
+                )}
               </div>
 
-              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
                 <label className="flex flex-col gap-1 text-xs">
-                  <span className="text-[var(--text-secondary)]">Start</span>
+                  <span className="text-[var(--text-secondary)]">Date</span>
                   <input
-                    type="datetime-local"
-                    step="0.001"
+                    type="date"
                     required
-                    value={startLocal}
-                    onChange={(e) => setStartLocal(e.target.value)}
+                    value={entryDate}
+                    onChange={(e) => {
+                      setEntryDate(e.target.value);
+                      setCreateError(null);
+                    }}
                     className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs"
                   />
                 </label>
 
                 <label className="flex flex-col gap-1 text-xs">
-                  <span className="text-[var(--text-secondary)]">End</span>
+                  <span className="text-[var(--text-secondary)]">Start time</span>
                   <input
-                    type="datetime-local"
-                    step="0.001"
+                    type="time"
+                    step="1"
                     required
-                    value={endLocal}
-                    onChange={(e) => setEndLocal(e.target.value)}
+                    value={startTime}
+                    onChange={(e) => handleStartTimeChange(e.target.value)}
+                    className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs"
+                  />
+                </label>
+
+                <label className="flex flex-col gap-1 text-xs">
+                  <span className="text-[var(--text-secondary)]">End time</span>
+                  <input
+                    ref={endTimeInputRef}
+                    type="time"
+                    step="1"
+                    required
+                    value={endTime}
+                    onChange={(e) => {
+                      setEndTime(e.target.value);
+                      setCreateError(null);
+                    }}
                     className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs"
                   />
                 </label>
               </div>
+
+              {createPreview && !createPreview.ok && (
+                <p
+                  role="alert"
+                  className="text-xs text-amber-700 dark:text-amber-300"
+                >
+                  {createPreview.error}
+                </p>
+              )}
 
               <label className="flex flex-col gap-1 text-xs">
                 <span className="text-[var(--text-secondary)]">Note (optional)</span>
@@ -448,30 +548,56 @@ export function TaskTimeLogsDrawer() {
                         onSubmit={(e) => handleSaveEdit(e, log)}
                         className="mt-3 space-y-2.5 border-t border-[var(--border-subtle)] pt-3"
                       >
-                        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                          <label className="flex flex-col gap-1 text-xs">
+                            <span className="text-[var(--text-secondary)]">Edit Date</span>
+                            <input
+                              type="date"
+                              required
+                              value={editDate}
+                              onChange={(e) => {
+                                setEditDate(e.target.value);
+                                setEditError(null);
+                              }}
+                              className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1 text-xs"
+                            />
+                          </label>
                           <label className="flex flex-col gap-1 text-xs">
                             <span className="text-[var(--text-secondary)]">Edit Start</span>
                             <input
-                              type="datetime-local"
+                              type="time"
                               step="0.001"
                               required
-                              value={editStartLocal}
-                              onChange={(e) => setEditStartLocal(e.target.value)}
+                              value={editStartTime}
+                              onChange={(e) => {
+                                setEditStartTime(e.target.value);
+                                setEditError(null);
+                              }}
                               className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1 text-xs"
                             />
                           </label>
                           <label className="flex flex-col gap-1 text-xs">
                             <span className="text-[var(--text-secondary)]">Edit End</span>
                             <input
-                              type="datetime-local"
+                              type="time"
                               step="0.001"
                               required
-                              value={editEndLocal}
-                              onChange={(e) => setEditEndLocal(e.target.value)}
+                              value={editEndTime}
+                              onChange={(e) => {
+                                setEditEndTime(e.target.value);
+                                setEditError(null);
+                              }}
                               className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1 text-xs"
                             />
                           </label>
                         </div>
+
+                        {editPreview && editPreview.ok && (
+                          <p className="text-[11px] text-[var(--text-secondary)]">
+                            Duration: {formatSummaryDuration(editPreview.durationSeconds)}
+                            {editPreview.crossesMidnight ? " (+1 day)" : ""}
+                          </p>
+                        )}
 
                         <div className="flex items-end gap-2">
                           <label className="flex flex-1 flex-col gap-1 text-xs">

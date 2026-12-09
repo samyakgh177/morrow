@@ -3,6 +3,7 @@ use std::sync::Arc;
 
 use crate::application::inbox_service::InboxService;
 use crate::application::note_service::NoteService;
+use crate::application::recurrence_service::RecurrenceService;
 use crate::application::rollover_service::RolloverService;
 use crate::application::settings_service::SettingsService;
 use crate::application::task_service::TaskService;
@@ -22,6 +23,7 @@ pub struct AppState {
     pub inbox_service: Arc<InboxService>,
     pub note_service: Arc<NoteService>,
     pub timer_service: Arc<TimerService>,
+    pub recurrence_service: Arc<RecurrenceService>,
 }
 
 impl AppState {
@@ -61,7 +63,12 @@ impl AppState {
             clock.clone(),
             ids.clone(),
         ));
-        let timer_service = Arc::new(TimerService::new(Arc::clone(&db), clock.clone(), ids));
+        let timer_service = Arc::new(TimerService::new(
+            Arc::clone(&db),
+            clock.clone(),
+            ids.clone(),
+        ));
+        let recurrence_service = Arc::new(RecurrenceService::new(Arc::clone(&db), clock.clone(), ids));
 
         Ok(Self {
             db,
@@ -72,6 +79,7 @@ impl AppState {
             inbox_service,
             note_service,
             timer_service,
+            recurrence_service,
         })
     }
 }

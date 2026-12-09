@@ -19,6 +19,13 @@ use crate::commands::notes::{
     archive_note, create_note, delete_note, get_note, list_note_activity, list_notes,
     restore_note, set_note_pinned, unarchive_note, update_note,
 };
+use crate::commands::recurrence::{
+    create_recurring_task, delete_recurring_occurrence, delete_recurring_series,
+    end_recurring_series, evaluate_recurrence, get_recurring_series, list_occurrences_for_series,
+    list_recurring_series, pause_recurring_series, restore_recurring_occurrence,
+    resume_recurring_series, set_recurring_occurrence_status, update_recurring_occurrence,
+    update_recurring_series,
+};
 use crate::commands::rollover::{
     confirm_task_rollover, dismiss_task_rollover, list_pending_rollover_tasks, run_rollover,
 };
@@ -83,6 +90,20 @@ fn specta_builder() -> Builder<tauri::Wry> {
             delete_manual_time_log,
             list_task_time_logs,
             get_task_time_summary,
+            create_recurring_task,
+            get_recurring_series,
+            list_recurring_series,
+            list_occurrences_for_series,
+            evaluate_recurrence,
+            pause_recurring_series,
+            resume_recurring_series,
+            end_recurring_series,
+            delete_recurring_series,
+            set_recurring_occurrence_status,
+            update_recurring_occurrence,
+            update_recurring_series,
+            delete_recurring_occurrence,
+            restore_recurring_occurrence,
         ])
         .events(collect_events![DataChanged])
 }

@@ -4,6 +4,7 @@ pub mod error;
 pub mod id;
 pub mod inbox;
 pub mod note;
+pub mod recurrence;
 pub mod rollover;
 pub mod settings;
 pub mod task;

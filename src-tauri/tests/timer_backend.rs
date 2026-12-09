@@ -229,7 +229,7 @@ fn migration_0009_upgrade_preserves_rowid_order_triggers_and_indexes() {
     }
 
     // Upgrade from 0008 -> 0009.
-    migrations().to_latest(&mut conn).expect("migrate to 0009");
+    migrations().to_version(&mut conn, 9).expect("migrate to 0009");
 
     let user_version: i64 = conn
         .query_row("PRAGMA user_version", [], |r| r.get(0))
