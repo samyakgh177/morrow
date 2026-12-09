@@ -18,6 +18,14 @@ fn emit_tasks_changed(app: &AppHandle) {
     .emit(app);
 }
 
+fn emit_tasks_and_optional_timer(app: &AppHandle, stopped_timer: bool) {
+    let mut domains = vec![DataDomain::Tasks];
+    if stopped_timer {
+        domains.push(DataDomain::Timer);
+    }
+    let _ = DataChanged { domains }.emit(app);
+}
+
 #[tauri::command]
 pub async fn create_task(
     app: AppHandle,
@@ -92,11 +100,13 @@ pub async fn set_task_status(
     status: TaskStatus,
 ) -> Result<TaskExecution, ErrorPayload> {
     let service = Arc::clone(&state.task_service);
-    let updated = tauri::async_runtime::spawn_blocking(move || service.set_task_status(&id, status))
-        .await
-        .map_err(|_| AppError::DbError(None).to_payload())?
-        .map_err(|e| e.to_payload())?;
-    emit_tasks_changed(&app);
+    let (updated, stopped_timer) = tauri::async_runtime::spawn_blocking(move || {
+        service.set_task_status_with_timer_info(&id, status)
+    })
+    .await
+    .map_err(|_| AppError::DbError(None).to_payload())?
+    .map_err(|e| e.to_payload())?;
+    emit_tasks_and_optional_timer(&app, stopped_timer);
     Ok(updated)
 }
 
@@ -122,11 +132,12 @@ pub async fn delete_task(
     id: String,
 ) -> Result<(), ErrorPayload> {
     let service = Arc::clone(&state.task_service);
-    tauri::async_runtime::spawn_blocking(move || service.delete_task(&id))
-        .await
-        .map_err(|_| AppError::DbError(None).to_payload())?
-        .map_err(|e| e.to_payload())?;
-    emit_tasks_changed(&app);
+    let stopped_timer =
+        tauri::async_runtime::spawn_blocking(move || service.delete_task_with_timer_info(&id))
+            .await
+            .map_err(|_| AppError::DbError(None).to_payload())?
+            .map_err(|e| e.to_payload())?;
+    emit_tasks_and_optional_timer(&app, stopped_timer);
     Ok(())
 }
 

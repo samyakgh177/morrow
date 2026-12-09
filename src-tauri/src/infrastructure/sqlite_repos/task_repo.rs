@@ -219,6 +219,32 @@ pub fn update_manual(tx: &Transaction<'_>, task: &TaskExecution) -> AppResult<Ta
     get(tx, &task.id, false)
 }
 
+/// Transitions a `todo` task execution (`manual`, `recurring`, or `plan`) to `in_progress` when starting a timer.
+pub fn update_status_for_timer_start(
+    tx: &Transaction<'_>,
+    task_id: &str,
+    expected_version: i32,
+    updated_at: &str,
+) -> AppResult<TaskExecution> {
+    let affected = tx
+        .execute(
+            "UPDATE task_executions
+             SET status = 'in_progress', updated_at = ?1, version = version + 1
+             WHERE id = ?2 AND deleted_at IS NULL AND version = ?3 AND status = 'todo'",
+            params![updated_at, task_id, expected_version],
+        )
+        .map_err(map_sqlite_error)?;
+
+    if affected == 0 {
+        return Err(AppError::Validation(
+            "Task status could not be updated for timer start (missing, deleted, or modified concurrently)."
+                .into(),
+        ));
+    }
+
+    get(tx, task_id, false)
+}
+
 /// Soft-deletes an active manual task without removing historical audit rows.
 pub fn soft_delete_manual(
     tx: &Transaction<'_>,

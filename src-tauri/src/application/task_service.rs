@@ -3,7 +3,8 @@ use std::sync::Arc;
 
 use serde::Serialize;
 
-use crate::domain::clock::Clock;
+use crate::application::timer_ops;
+use crate::domain::clock::{Clock, format_utc_ms};
 use crate::domain::error::{AppError, AppResult};
 use crate::domain::id::IdGenerator;
 use crate::domain::task::{
@@ -163,10 +164,19 @@ impl TaskService {
     }
 
     pub fn set_task_status(&self, id: &str, status: TaskStatus) -> AppResult<TaskExecution> {
-        let now_iso = self.clock.now_utc_iso();
-        let event_id = self.ids.next_id().to_string();
+        let (task, _) = self.set_task_status_with_timer_info(id, status)?;
+        Ok(task)
+    }
 
+    /// Sets manual task status inside a single transaction, stopping any active timer on `Done`/`Cancelled`.
+    pub fn set_task_status_with_timer_info(
+        &self,
+        id: &str,
+        status: TaskStatus,
+    ) -> AppResult<(TaskExecution, bool)> {
         self.db.transaction(|tx| {
+            let now_utc = self.clock.now_utc();
+            let now_iso = format_utc_ms(now_utc);
             let settings = settings_repo::get(tx)?;
             let existing = task_repo::get(tx, id, true)?;
             let updated = existing
@@ -174,10 +184,23 @@ impl TaskService {
                 .apply_status_transition(status, now_iso.clone())?;
             let saved = task_repo::update_manual(tx, &updated)?;
 
+            let stopped_timer = if matches!(status, TaskStatus::Done | TaskStatus::Cancelled) {
+                timer_ops::stop_timer_for_task_in_tx(
+                    tx,
+                    self.ids.as_ref(),
+                    &saved.id,
+                    now_utc,
+                    &settings.device_id,
+                )?
+                .is_some()
+            } else {
+                false
+            };
+
             task_event_repo::insert(
                 tx,
                 &TaskEvent {
-                    id: event_id,
+                    id: self.ids.next_id().to_string(),
                     task_execution_id: saved.id.clone(),
                     event_type: TaskEventType::StatusChanged,
                     old_value: Some(existing.status.as_str().to_string()),
@@ -186,7 +209,7 @@ impl TaskService {
                     device_id: settings.device_id,
                 },
             )?;
-            Ok(saved)
+            Ok((saved, stopped_timer))
         })
     }
 
@@ -237,19 +260,34 @@ impl TaskService {
     }
 
     pub fn delete_task(&self, id: &str) -> AppResult<()> {
-        let now_iso = self.clock.now_utc_iso();
-        let event_id = self.ids.next_id().to_string();
+        let _ = self.delete_task_with_timer_info(id)?;
+        Ok(())
+    }
 
+    /// Soft-deletes a manual task inside a single transaction, stopping any active timer on it first.
+    pub fn delete_task_with_timer_info(&self, id: &str) -> AppResult<bool> {
         self.db.transaction(|tx| {
+            let now_utc = self.clock.now_utc();
+            let now_iso = format_utc_ms(now_utc);
             let settings = settings_repo::get(tx)?;
             let existing = task_repo::get(tx, id, true)?;
             existing.ensure_mutable_manual()?;
+
+            let stopped_timer = timer_ops::stop_timer_for_task_in_tx(
+                tx,
+                self.ids.as_ref(),
+                &existing.id,
+                now_utc,
+                &settings.device_id,
+            )?
+            .is_some();
+
             task_repo::soft_delete_manual(tx, id, existing.version, &now_iso)?;
 
             task_event_repo::insert(
                 tx,
                 &TaskEvent {
-                    id: event_id,
+                    id: self.ids.next_id().to_string(),
                     task_execution_id: existing.id,
                     event_type: TaskEventType::Deleted,
                     old_value: Some(existing.status.as_str().to_string()),
@@ -258,7 +296,7 @@ impl TaskService {
                     device_id: settings.device_id,
                 },
             )?;
-            Ok(())
+            Ok(stopped_timer)
         })
     }
 

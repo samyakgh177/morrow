@@ -27,6 +27,10 @@ use crate::commands::tasks::{
     create_task, delete_task, duplicate_task, get_task, list_task_events, list_tasks,
     reorder_tasks, reschedule_task, restore_task, set_task_status, update_task,
 };
+use crate::commands::timer::{
+    create_manual_time_log, delete_manual_time_log, get_active_timer, get_task_time_summary,
+    list_task_time_logs, start_timer, stop_active_timer, switch_timer, update_manual_time_log,
+};
 
 fn specta_builder() -> Builder<tauri::Wry> {
     Builder::<tauri::Wry>::new()
@@ -70,6 +74,15 @@ fn specta_builder() -> Builder<tauri::Wry> {
             unarchive_note,
             delete_note,
             restore_note,
+            start_timer,
+            stop_active_timer,
+            switch_timer,
+            get_active_timer,
+            create_manual_time_log,
+            update_manual_time_log,
+            delete_manual_time_log,
+            list_task_time_logs,
+            get_task_time_summary,
         ])
         .events(collect_events![DataChanged])
 }

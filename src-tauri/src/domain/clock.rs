@@ -1,6 +1,8 @@
 use chrono::{DateTime, Duration, NaiveDate, NaiveTime, SecondsFormat, Timelike, Utc};
 use chrono_tz::Tz;
 
+use crate::domain::error::{AppError, AppResult};
+
 /// Configuration governing local logical-day calculations (loaded from SQLite `app_settings`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ClockConfig {
@@ -28,6 +30,22 @@ pub trait Clock: Send + Sync {
 /// Formats a UTC instant using millisecond ISO-8601 precision.
 pub fn format_utc_ms(instant: DateTime<Utc>) -> String {
     instant.to_rfc3339_opts(SecondsFormat::Millis, true)
+}
+
+/// Parses an RFC-3339/ISO-8601 timestamp and normalizes it to UTC millisecond precision.
+pub fn parse_and_normalize_utc(raw: &str) -> AppResult<(DateTime<Utc>, String)> {
+    let trimmed = raw.trim();
+    let parsed = DateTime::parse_from_rfc3339(trimmed).map_err(|_| {
+        AppError::Validation(format!(
+            "Invalid UTC timestamp '{raw}'. Expected RFC-3339 / ISO-8601 format."
+        ))
+    })?;
+    let utc = parsed.with_timezone(&Utc);
+    let normalized = DateTime::from_timestamp_millis(utc.timestamp_millis()).ok_or_else(|| {
+        AppError::Validation(format!("Timestamp '{raw}' is out of supported range."))
+    })?;
+    let iso = format_utc_ms(normalized);
+    Ok((normalized, iso))
 }
 
 /// Computes `local date of (current local time - configured day start)`.

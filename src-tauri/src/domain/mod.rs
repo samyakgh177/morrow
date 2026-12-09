@@ -7,3 +7,4 @@ pub mod note;
 pub mod rollover;
 pub mod settings;
 pub mod task;
+pub mod time_log;

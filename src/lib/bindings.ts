@@ -45,6 +45,15 @@ export const commands = {
 	unarchiveNote: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<Note_Serialize>("unarchive_note", { id }, options),
 	deleteNote: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("delete_note", { id }, options),
 	restoreNote: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<Note_Serialize>("restore_note", { id }, options),
+	startTimer: (taskExecutionId: string, note: string | null, options?: InvokeOptions) => __TAURI_INVOKE<TimerStartOutcome_Serialize>("start_timer", { taskExecutionId, note }, options),
+	stopActiveTimer: (note: string | null, options?: InvokeOptions) => __TAURI_INVOKE<TaskTimeLog_Serialize>("stop_active_timer", { note }, options),
+	switchTimer: (targetTaskExecutionId: string, noteForStopped: string | null, options?: InvokeOptions) => __TAURI_INVOKE<SwitchTimerOutcome_Serialize>("switch_timer", { targetTaskExecutionId, noteForStopped }, options),
+	getActiveTimer: (options?: InvokeOptions) => __TAURI_INVOKE<ActiveTimerView_Serialize | null>("get_active_timer", undefined, options),
+	createManualTimeLog: (input: CreateManualTimeLogInput_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<TaskTimeLog_Serialize>("create_manual_time_log", { input }, options),
+	updateManualTimeLog: (input: UpdateManualTimeLogInput_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<TaskTimeLog_Serialize>("update_manual_time_log", { input }, options),
+	deleteManualTimeLog: (id: string, expectedVersion: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("delete_manual_time_log", { id, expectedVersion }, options),
+	listTaskTimeLogs: (taskExecutionId: string, options?: InvokeOptions) => __TAURI_INVOKE<TaskTimeLog_Serialize[]>("list_task_time_logs", { taskExecutionId }, options),
+	getTaskTimeSummary: (taskExecutionId: string, options?: InvokeOptions) => __TAURI_INVOKE<TaskTimeSummary_Serialize>("get_task_time_summary", { taskExecutionId }, options),
 };
 
 /** Events */
@@ -89,6 +98,29 @@ export const tauriEvents = {
 };
 
 /* Types */
+/**  Active timer projection joined with task metadata and accumulated closed duration. */
+export type ActiveTimerView = ActiveTimerView_Serialize | ActiveTimerView_Deserialize;
+
+/**  Active timer projection joined with task metadata and accumulated closed duration. */
+export type ActiveTimerView_Deserialize = {
+	timeLog: TaskTimeLog_Deserialize,
+	taskTitle: string,
+	taskSource: TaskSource,
+	taskStatus: TaskStatus,
+	serverNowUtc: string,
+	accumulatedClosedSeconds: number,
+};
+
+/**  Active timer projection joined with task metadata and accumulated closed duration. */
+export type ActiveTimerView_Serialize = {
+	timeLog: TaskTimeLog_Serialize,
+	taskTitle: string,
+	taskSource: TaskSource,
+	taskStatus: TaskStatus,
+	serverNowUtc: string,
+	accumulatedClosedSeconds: number,
+};
+
 /**  Immutable cross-domain audit event record mapped to `activity_events`. */
 export type ActivityEvent = ActivityEvent_Serialize | ActivityEvent_Deserialize;
 
@@ -210,6 +242,22 @@ export type CreateInboxItemInput_Serialize = {
 	priority: Priority | null,
 };
 
+export type CreateManualTimeLogInput = CreateManualTimeLogInput_Serialize | CreateManualTimeLogInput_Deserialize;
+
+export type CreateManualTimeLogInput_Deserialize = {
+	taskExecutionId: string,
+	startAt: string,
+	endAt: string,
+	note?: string | null,
+};
+
+export type CreateManualTimeLogInput_Serialize = {
+	taskExecutionId: string,
+	startAt: string,
+	endAt: string,
+	note: string | null,
+};
+
 /**  Input for creating a Markdown note. */
 export type CreateNoteInput = CreateNoteInput_Serialize | CreateNoteInput_Deserialize;
 
@@ -277,7 +325,7 @@ export type DataDomain = "tasks" | "recurrence" | "habits" | "calendar" | "inbox
  *  Machine-readable error codes exposed over Tauri IPC.
  *  Additional feature-specific variants are added when their milestones are implemented.
  */
-export type ErrorCode = "NOT_FOUND" | "VALIDATION" | "INVALID_TRANSITION" | "BACKUP_INVALID" | "DB_ERROR" | "MIGRATION_FAILED" | "IO_ERROR";
+export type ErrorCode = "NOT_FOUND" | "VALIDATION" | "INVALID_TRANSITION" | "BACKUP_INVALID" | "TIME_OVERLAP" | "TIMER_ALREADY_RUNNING" | "DB_ERROR" | "MIGRATION_FAILED" | "IO_ERROR";
 
 /**  User-safe error payload serialized across Tauri commands. */
 export type ErrorPayload = {
@@ -475,10 +523,27 @@ export type RolloverSummary_Serialize = {
 	pendingAsks: TaskExecution_Serialize[],
 };
 
+/**  Outcome of atomically switching the active timer to a different task. */
+export type SwitchTimerOutcome = SwitchTimerOutcome_Serialize | SwitchTimerOutcome_Deserialize;
+
+/**  Outcome of atomically switching the active timer to a different task. */
+export type SwitchTimerOutcome_Deserialize = {
+	stoppedLog?: TaskTimeLog_Deserialize | null,
+	activeTimer: ActiveTimerView_Deserialize,
+	taskStatusChanged: boolean,
+};
+
+/**  Outcome of atomically switching the active timer to a different task. */
+export type SwitchTimerOutcome_Serialize = {
+	stoppedLog: TaskTimeLog_Serialize | null,
+	activeTimer: ActiveTimerView_Serialize,
+	taskStatusChanged: boolean,
+};
+
 /**  Immutable audit event record mapped to `task_events`. */
 export type TaskEvent = TaskEvent_Serialize | TaskEvent_Deserialize;
 
-export type TaskEventType = "created" | "updated" | "status_changed" | "rescheduled" | "carried_over" | "carry_dismissed" | "missed" | "skipped" | "timer_started" | "timer_stopped" | "manual_time_logged" | "linked_to_project" | "linked_to_goal" | "deleted" | "restored";
+export type TaskEventType = "created" | "updated" | "status_changed" | "rescheduled" | "carried_over" | "carry_dismissed" | "missed" | "skipped" | "timer_started" | "timer_stopped" | "manual_time_logged" | "manual_time_updated" | "manual_time_deleted" | "linked_to_project" | "linked_to_goal" | "deleted" | "restored";
 
 /**  Immutable audit event record mapped to `task_events`. */
 export type TaskEvent_Deserialize = {
@@ -594,9 +659,78 @@ export type TaskSource = "manual" | "plan" | "recurring";
 
 export type TaskStatus = "todo" | "in_progress" | "done" | "cancelled" | "missed" | "skipped";
 
+/**  Time log entity mapped to `task_time_logs`. */
+export type TaskTimeLog = TaskTimeLog_Serialize | TaskTimeLog_Deserialize;
+
+/**  Time log entity mapped to `task_time_logs`. */
+export type TaskTimeLog_Deserialize = {
+	id: string,
+	taskExecutionId: string,
+	entryType: TimeLogEntryType,
+	startAt: string,
+	endAt?: string | null,
+	durationSeconds?: number | null,
+	note?: string | null,
+	createdAt: string,
+	updatedAt: string,
+	deletedAt?: string | null,
+	version: number,
+};
+
+/**  Time log entity mapped to `task_time_logs`. */
+export type TaskTimeLog_Serialize = {
+	id: string,
+	taskExecutionId: string,
+	entryType: TimeLogEntryType,
+	startAt: string,
+	endAt: string | null,
+	durationSeconds: number | null,
+	note: string | null,
+	createdAt: string,
+	updatedAt: string,
+	deletedAt: string | null,
+	version: number,
+};
+
+/**  Aggregated time summary for a single task execution. */
+export type TaskTimeSummary = TaskTimeSummary_Serialize | TaskTimeSummary_Deserialize;
+
+/**  Aggregated time summary for a single task execution. */
+export type TaskTimeSummary_Deserialize = {
+	taskExecutionId: string,
+	accumulatedClosedSeconds: number,
+	activeTimer?: TaskTimeLog_Deserialize | null,
+	logs: TaskTimeLog_Deserialize[],
+};
+
+/**  Aggregated time summary for a single task execution. */
+export type TaskTimeSummary_Serialize = {
+	taskExecutionId: string,
+	accumulatedClosedSeconds: number,
+	activeTimer: TaskTimeLog_Serialize | null,
+	logs: TaskTimeLog_Serialize[],
+};
+
 export type Theme = "dark" | "light" | "system";
 
 export type TimeFormat = "12h" | "24h";
+
+export type TimeLogEntryType = "timer" | "manual";
+
+/**  Outcome of starting a timer, including whether the task transitioned `todo -> in_progress`. */
+export type TimerStartOutcome = TimerStartOutcome_Serialize | TimerStartOutcome_Deserialize;
+
+/**  Outcome of starting a timer, including whether the task transitioned `todo -> in_progress`. */
+export type TimerStartOutcome_Deserialize = {
+	activeTimer: ActiveTimerView_Deserialize,
+	taskStatusChanged: boolean,
+};
+
+/**  Outcome of starting a timer, including whether the task transitioned `todo -> in_progress`. */
+export type TimerStartOutcome_Serialize = {
+	activeTimer: ActiveTimerView_Serialize,
+	taskStatusChanged: boolean,
+};
 
 export type TodayLayout = "timeline" | "grouped_by_plan";
 
@@ -621,6 +755,24 @@ export type UpdateInboxItemInput_Serialize = {
 	body: string | null,
 	scheduledDate: string | null,
 	priority: Priority | null,
+};
+
+export type UpdateManualTimeLogInput = UpdateManualTimeLogInput_Serialize | UpdateManualTimeLogInput_Deserialize;
+
+export type UpdateManualTimeLogInput_Deserialize = {
+	id: string,
+	expectedVersion: number,
+	startAt?: string | null,
+	endAt?: string | null,
+	note?: string | null,
+};
+
+export type UpdateManualTimeLogInput_Serialize = {
+	id: string,
+	expectedVersion: number,
+	startAt: string | null,
+	endAt: string | null,
+	note: string | null,
 };
 
 /**  Input for updating an existing Markdown note. */

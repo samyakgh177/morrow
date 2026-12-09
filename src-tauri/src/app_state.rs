@@ -6,6 +6,7 @@ use crate::application::note_service::NoteService;
 use crate::application::rollover_service::RolloverService;
 use crate::application::settings_service::SettingsService;
 use crate::application::task_service::TaskService;
+use crate::application::timer_service::TimerService;
 use crate::domain::error::AppResult;
 use crate::infrastructure::clock::SystemClock;
 use crate::infrastructure::db::{Database, detect_system_iana_timezone};
@@ -20,6 +21,7 @@ pub struct AppState {
     pub rollover_service: Arc<RolloverService>,
     pub inbox_service: Arc<InboxService>,
     pub note_service: Arc<NoteService>,
+    pub timer_service: Arc<TimerService>,
 }
 
 impl AppState {
@@ -54,7 +56,12 @@ impl AppState {
             clock.clone(),
             ids.clone(),
         ));
-        let note_service = Arc::new(NoteService::new(Arc::clone(&db), clock.clone(), ids));
+        let note_service = Arc::new(NoteService::new(
+            Arc::clone(&db),
+            clock.clone(),
+            ids.clone(),
+        ));
+        let timer_service = Arc::new(TimerService::new(Arc::clone(&db), clock.clone(), ids));
 
         Ok(Self {
             db,
@@ -64,6 +71,7 @@ impl AppState {
             rollover_service,
             inbox_service,
             note_service,
+            timer_service,
         })
     }
 }

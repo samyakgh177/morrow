@@ -91,6 +91,8 @@ pub enum TaskEventType {
     TimerStarted,
     TimerStopped,
     ManualTimeLogged,
+    ManualTimeUpdated,
+    ManualTimeDeleted,
     LinkedToProject,
     LinkedToGoal,
     Deleted,
@@ -111,6 +113,8 @@ impl TaskEventType {
             Self::TimerStarted => "timer_started",
             Self::TimerStopped => "timer_stopped",
             Self::ManualTimeLogged => "manual_time_logged",
+            Self::ManualTimeUpdated => "manual_time_updated",
+            Self::ManualTimeDeleted => "manual_time_deleted",
             Self::LinkedToProject => "linked_to_project",
             Self::LinkedToGoal => "linked_to_goal",
             Self::Deleted => "deleted",
@@ -131,6 +135,8 @@ impl TaskEventType {
             "timer_started" => Ok(Self::TimerStarted),
             "timer_stopped" => Ok(Self::TimerStopped),
             "manual_time_logged" => Ok(Self::ManualTimeLogged),
+            "manual_time_updated" => Ok(Self::ManualTimeUpdated),
+            "manual_time_deleted" => Ok(Self::ManualTimeDeleted),
             "linked_to_project" => Ok(Self::LinkedToProject),
             "linked_to_goal" => Ok(Self::LinkedToGoal),
             "deleted" => Ok(Self::Deleted),
@@ -421,6 +427,43 @@ impl TaskExecution {
         }
         self.updated_at = now_utc_iso;
         Ok(self)
+    }
+
+    /// Ensures this task execution is active, non-terminal, and eligible for timers/time logs.
+    pub fn ensure_timer_eligible(&self) -> AppResult<()> {
+        if self.deleted_at.is_some() {
+            return Err(AppError::Validation(
+                "Deleted tasks cannot be used for timers or time entries.".into(),
+            ));
+        }
+        match self.source {
+            TaskSource::Manual | TaskSource::Recurring | TaskSource::Plan => {}
+        }
+        match self.status {
+            TaskStatus::Todo | TaskStatus::InProgress => Ok(()),
+            TaskStatus::Done
+            | TaskStatus::Cancelled
+            | TaskStatus::Missed
+            | TaskStatus::Skipped => Err(AppError::InvalidTransition(format!(
+                "Cannot start timer or log time on a task with status '{}'.",
+                self.status.as_str()
+            ))),
+        }
+    }
+
+    /// Transitions a `todo` execution (`manual`, `recurring`, or `plan`) to `in_progress` on timer start.
+    pub fn apply_timer_start_transition(
+        &mut self,
+        now_utc_iso: &str,
+    ) -> AppResult<Option<(TaskStatus, TaskStatus)>> {
+        self.ensure_timer_eligible()?;
+        if self.status == TaskStatus::Todo {
+            self.status = TaskStatus::InProgress;
+            self.updated_at = now_utc_iso.to_string();
+            Ok(Some((TaskStatus::Todo, TaskStatus::InProgress)))
+        } else {
+            Ok(None)
+        }
     }
 
     /// Duplicates this manual task as a fresh `todo` task while preserving source/date invariants.

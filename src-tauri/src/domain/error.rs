@@ -11,6 +11,8 @@ pub enum ErrorCode {
     Validation,
     InvalidTransition,
     BackupInvalid,
+    TimeOverlap,
+    TimerAlreadyRunning,
     DbError,
     MigrationFailed,
     IoError,
@@ -38,6 +40,12 @@ pub enum AppError {
     #[error("{0}")]
     BackupInvalid(String),
 
+    #[error("{0}")]
+    TimeOverlap(String),
+
+    #[error("{0}")]
+    TimerAlreadyRunning(String),
+
     #[error("A database error occurred.")]
     DbError(#[source] Option<Box<dyn std::error::Error + Send + Sync>>),
 
@@ -57,6 +65,8 @@ impl AppError {
             Self::Validation(_) => ErrorCode::Validation,
             Self::InvalidTransition(_) => ErrorCode::InvalidTransition,
             Self::BackupInvalid(_) => ErrorCode::BackupInvalid,
+            Self::TimeOverlap(_) => ErrorCode::TimeOverlap,
+            Self::TimerAlreadyRunning(_) => ErrorCode::TimerAlreadyRunning,
             Self::DbError(_) => ErrorCode::DbError,
             Self::MigrationFailed(_) => ErrorCode::MigrationFailed,
             Self::IoError(_) => ErrorCode::IoError,
