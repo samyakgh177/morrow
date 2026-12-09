@@ -2121,6 +2121,7 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "chrono-tz",
+ "iana-time-zone",
  "r2d2",
  "r2d2_sqlite",
  "rusqlite",

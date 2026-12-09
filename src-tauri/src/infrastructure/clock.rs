@@ -3,7 +3,7 @@ use std::sync::RwLock;
 use chrono::{DateTime, NaiveTime, Utc};
 use chrono_tz::Tz;
 
-use crate::domain::clock::Clock;
+use crate::domain::clock::{Clock, ClockConfigSink};
 
 /// Production clock backed by UTC system time and dynamic settings configuration.
 pub struct SystemClock {
@@ -43,5 +43,11 @@ impl Clock for SystemClock {
             .read()
             .map(|g| *g)
             .unwrap_or_else(|_| NaiveTime::from_hms_opt(4, 0, 0).expect("valid 04:00"))
+    }
+}
+
+impl ClockConfigSink for SystemClock {
+    fn update_config(&self, timezone: Tz, day_start: NaiveTime) {
+        SystemClock::update_config(self, timezone, day_start);
     }
 }

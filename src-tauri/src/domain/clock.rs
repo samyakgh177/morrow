@@ -23,6 +23,19 @@ pub trait Clock: Send + Sync {
     }
 }
 
+/// Sink notified only after a settings transaction commits successfully.
+pub trait ClockConfigSink: Send + Sync {
+    fn update_config(&self, timezone: Tz, day_start: NaiveTime);
+}
+
+/// No-op clock configuration sink for tests that use a fixed `FakeClock`.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct NoopClockConfigSink;
+
+impl ClockConfigSink for NoopClockConfigSink {
+    fn update_config(&self, _timezone: Tz, _day_start: NaiveTime) {}
+}
+
 /// Formats a UTC instant using millisecond ISO-8601 precision.
 pub fn format_utc_ms(instant: DateTime<Utc>) -> String {
     instant.to_rfc3339_opts(SecondsFormat::Millis, true)

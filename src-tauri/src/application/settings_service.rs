@@ -1,19 +1,30 @@
 use std::sync::Arc;
 
-use crate::domain::clock::Clock;
-use crate::domain::error::AppResult;
-use crate::domain::settings::{AppSettings, UpdateSettingsInput};
+use chrono_tz::Tz;
+
+use crate::domain::clock::{Clock, ClockConfigSink};
+use crate::domain::error::{AppError, AppResult};
+use crate::domain::settings::{AppSettings, UpdateSettingsInput, validate_hh_mm};
 use crate::domain::uow::{UnitOfWork, UnitOfWorkExt};
 
 /// Application service coordinating settings reads and transactional updates.
 pub struct SettingsService {
     uow: Arc<dyn UnitOfWork>,
     clock: Arc<dyn Clock>,
+    clock_sink: Arc<dyn ClockConfigSink>,
 }
 
 impl SettingsService {
-    pub fn new(uow: Arc<dyn UnitOfWork>, clock: Arc<dyn Clock>) -> Self {
-        Self { uow, clock }
+    pub fn new(
+        uow: Arc<dyn UnitOfWork>,
+        clock: Arc<dyn Clock>,
+        clock_sink: Arc<dyn ClockConfigSink>,
+    ) -> Self {
+        Self {
+            uow,
+            clock,
+            clock_sink,
+        }
     }
 
     pub fn get_settings(&self) -> AppResult<AppSettings> {
@@ -25,7 +36,19 @@ impl SettingsService {
         self.uow.write(|repos| {
             let current = repos.settings().get()?;
             let updated = current.apply_update(input, now_iso)?;
-            repos.settings().update(&updated)
+            let tz: Tz = updated
+                .timezone
+                .parse()
+                .map_err(|_| AppError::Validation("Timezone must be a valid IANA identifier.".into()))?;
+            let day_start = validate_hh_mm(&updated.day_start_time)?;
+            let saved = repos.settings().update(&updated)?;
+
+            let sink = Arc::clone(&self.clock_sink);
+            repos.on_commit(Box::new(move || {
+                sink.update_config(tz, day_start);
+            }));
+
+            Ok(saved)
         })
     }
 }

@@ -28,7 +28,11 @@ impl AppState {
             chrono_tz::UTC,
             NaiveTime::from_hms_opt(4, 0, 0).expect("valid 04:00"),
         ));
-        let bootstrap_service = SettingsService::new(uow.clone(), bootstrap_clock.clone());
+        let bootstrap_service = SettingsService::new(
+            uow.clone(),
+            bootstrap_clock.clone(),
+            bootstrap_clock.clone(),
+        );
         let initial = bootstrap_service.get_settings()?;
 
         let tz: Tz = initial.timezone.parse().unwrap_or(chrono_tz::UTC);

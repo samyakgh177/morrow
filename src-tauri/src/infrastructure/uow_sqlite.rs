@@ -41,6 +41,7 @@ impl<'a> ReadRepos for SqliteReadScope<'a> {
 
 struct SqliteWriteScope<'tx, 'conn> {
     settings_repo: SqliteSettingsRepo<'tx>,
+    post_commit_hooks: Vec<Box<dyn FnOnce() + Send>>,
     _phantom: std::marker::PhantomData<&'conn ()>,
 }
 
@@ -48,14 +49,23 @@ impl<'tx, 'conn> SqliteWriteScope<'tx, 'conn> {
     fn new(tx: &'tx Transaction<'conn>) -> Self {
         Self {
             settings_repo: SqliteSettingsRepo::new(tx),
+            post_commit_hooks: Vec::new(),
             _phantom: std::marker::PhantomData,
         }
+    }
+
+    fn take_hooks(self) -> Vec<Box<dyn FnOnce() + Send>> {
+        self.post_commit_hooks
     }
 }
 
 impl<'tx, 'conn> WriteRepos for SqliteWriteScope<'tx, 'conn> {
     fn settings(&self) -> &dyn SettingsRepository {
         &self.settings_repo
+    }
+
+    fn on_commit(&mut self, hook: Box<dyn FnOnce() + Send>) {
+        self.post_commit_hooks.push(hook);
     }
 }
 
@@ -77,14 +87,20 @@ impl UnitOfWork for SqliteUnitOfWork {
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(map_sqlite_error)?;
 
-        let result = {
+        let (result, hooks) = {
             let mut scope = SqliteWriteScope::new(&tx);
-            f(&mut scope)
+            let res = f(&mut scope);
+            let hooks = scope.take_hooks();
+            (res, hooks)
         };
 
         match result {
             Ok(()) => {
                 tx.commit().map_err(map_sqlite_error)?;
+                // Run post-commit hooks strictly after commit and while the writer lock is still held.
+                for hook in hooks {
+                    hook();
+                }
                 Ok(())
             }
             Err(err) => {

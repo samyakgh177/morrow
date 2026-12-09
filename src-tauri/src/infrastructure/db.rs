@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
+use chrono_tz::Tz;
 use r2d2::Pool;
 use r2d2_sqlite::SqliteConnectionManager;
 use rusqlite::{Connection, OpenFlags, params};
@@ -12,6 +13,34 @@ use crate::infrastructure::error_map::{map_io_error, map_pool_error, map_sqlite_
 use crate::infrastructure::id::UuidV7Generator;
 use crate::infrastructure::migrations::run_migrations;
 
+const PENDING_DEVICE_ID_SENTINEL: &str = "__PENDING_DEVICE_ID__";
+
+/// Documented fallback IANA timezone when host timezone detection fails or is unrecognized.
+pub const FALLBACK_TIMEZONE: &str = "UTC";
+
+/// Detects the host operating system's local IANA timezone name.
+pub fn detect_system_iana_timezone() -> Option<String> {
+    iana_time_zone::get_timezone().ok()
+}
+
+/// Validates a detected timezone string against `chrono_tz::Tz`, falling back to `UTC`.
+pub fn resolve_initial_timezone<F>(detector: F) -> String
+where
+    F: FnOnce() -> Option<String>,
+{
+    match detector() {
+        Some(raw) => {
+            let trimmed = raw.trim();
+            if trimmed.parse::<Tz>().is_ok() {
+                trimmed.to_string()
+            } else {
+                FALLBACK_TIMEZONE.to_string()
+            }
+        }
+        None => FALLBACK_TIMEZONE.to_string(),
+    }
+}
+
 /// Manages the serialized SQLite writer connection and separate read-only connection pool.
 pub struct DatabaseManager {
     db_path: PathBuf,
@@ -20,8 +49,19 @@ pub struct DatabaseManager {
 }
 
 impl DatabaseManager {
-    /// Opens or initializes a WAL-mode SQLite database at `db_path`.
+    /// Opens or initializes a WAL-mode SQLite database at `db_path` using host timezone detection.
     pub fn open(db_path: impl AsRef<Path>) -> AppResult<Self> {
+        Self::open_with_timezone_detector(db_path, detect_system_iana_timezone)
+    }
+
+    /// Opens or initializes the database with an injectable timezone detector (for deterministic tests).
+    pub fn open_with_timezone_detector<F>(
+        db_path: impl AsRef<Path>,
+        tz_detector: F,
+    ) -> AppResult<Self>
+    where
+        F: FnOnce() -> Option<String>,
+    {
         let db_path = db_path.as_ref().to_path_buf();
         if let Some(parent) = db_path.parent() {
             std::fs::create_dir_all(parent).map_err(map_io_error)?;
@@ -30,7 +70,7 @@ impl DatabaseManager {
         let mut writer_conn = Connection::open(&db_path).map_err(map_sqlite_error)?;
         configure_writer_connection(&writer_conn)?;
         run_migrations(&mut writer_conn)?;
-        ensure_device_id(&writer_conn, &UuidV7Generator)?;
+        initialize_first_launch_settings(&writer_conn, &UuidV7Generator, tz_detector)?;
 
         let manager = SqliteConnectionManager::file(&db_path)
             .with_flags(OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)
@@ -86,8 +126,16 @@ pub fn configure_writer_connection(conn: &Connection) -> AppResult<()> {
     .map_err(map_sqlite_error)
 }
 
-fn ensure_device_id(conn: &Connection, ids: &dyn IdGenerator) -> AppResult<()> {
-    let current: String = conn
+/// Populates `device_id` and initial local `timezone` strictly on first settings initialization.
+fn initialize_first_launch_settings<F>(
+    conn: &Connection,
+    ids: &dyn IdGenerator,
+    tz_detector: F,
+) -> AppResult<()>
+where
+    F: FnOnce() -> Option<String>,
+{
+    let current_device_id: String = conn
         .query_row(
             "SELECT device_id FROM app_settings WHERE id = 1",
             [],
@@ -95,11 +143,12 @@ fn ensure_device_id(conn: &Connection, ids: &dyn IdGenerator) -> AppResult<()> {
         )
         .map_err(map_sqlite_error)?;
 
-    if current == "__PENDING_DEVICE_ID__" || current.trim().is_empty() {
-        let generated = ids.next_id().to_string();
+    if current_device_id == PENDING_DEVICE_ID_SENTINEL || current_device_id.trim().is_empty() {
+        let generated_device_id = ids.next_id().to_string();
+        let initial_timezone = resolve_initial_timezone(tz_detector);
         conn.execute(
-            "UPDATE app_settings SET device_id = ?1 WHERE id = 1",
-            params![generated],
+            "UPDATE app_settings SET device_id = ?1, timezone = ?2 WHERE id = 1",
+            params![generated_device_id, initial_timezone],
         )
         .map_err(map_sqlite_error)?;
     }

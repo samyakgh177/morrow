@@ -15,6 +15,9 @@ pub trait ReadRepos {
 /// Atomic read-write repository scope backed by a serialized `BEGIN IMMEDIATE` transaction.
 pub trait WriteRepos {
     fn settings(&self) -> &dyn SettingsRepository;
+
+    /// Registers a hook executed strictly after transaction commit and before releasing the write lock.
+    fn on_commit(&mut self, hook: Box<dyn FnOnce() + Send>);
 }
 
 /// Explicit dyn-compatible Unit-of-Work boundary isolating transactions from domain/application logic.
