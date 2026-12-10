@@ -10,6 +10,14 @@ import {
   RotateCcw,
   Trash2,
 } from "lucide-react";
+import {
+  AlertBanner,
+  Button,
+  Card,
+  LoadingState,
+  PageHeader,
+  SegmentedControl,
+} from "../../components/ui";
 import type { Area, AreaStatus } from "../../lib/bindings";
 import { getErrorMessage } from "../../lib/errors";
 import { useUiStore } from "../../stores/ui-store";
@@ -69,69 +77,61 @@ export function AreasPage() {
 
   if (isLoading) {
     return (
-      <div className="mx-auto max-w-4xl rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 text-sm text-[var(--text-secondary)]">
-        Loading Areas…
+      <div className="mx-auto max-w-4xl">
+        <LoadingState label="Loading Areas…" />
       </div>
     );
   }
 
   if (error) {
     return (
-      <div
-        role="alert"
-        className="mx-auto max-w-4xl rounded-xl border border-red-400/50 bg-red-500/10 p-6 text-sm text-red-700 dark:text-red-300"
-      >
-        {getErrorMessage(error, "Failed to load areas.")}
+      <div className="mx-auto max-w-4xl">
+        <AlertBanner tone="danger">
+          {getErrorMessage(error, "Failed to load areas.")}
+        </AlertBanner>
       </div>
     );
   }
 
   return (
-    <div className="mx-auto max-w-4xl space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-semibold text-[var(--text-primary)]">Areas</h1>
-          <p className="text-sm text-[var(--text-secondary)]">
-            Organize life domains, goals, projects, tasks, habits, and notes.
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => openAreaModal({ mode: "create" })}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3.5 py-2 text-sm font-medium text-white hover:opacity-90"
-        >
-          <Plus className="h-4 w-4" />
-          New Area
-        </button>
-      </div>
+    <div className="mx-auto max-w-4xl space-y-6">
+      <PageHeader
+        title="Areas"
+        description="Organize life domains, goals, projects, tasks, habits, and notes."
+        actions={
+          <Button
+            variant="primary"
+            size="sm"
+            onClick={() => openAreaModal({ mode: "create" })}
+          >
+            <Plus className="h-3.5 w-3.5" />
+            New Area
+          </Button>
+        }
+      />
 
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3">
-        <div className="flex items-center gap-1.5" role="group" aria-label="Area status filter">
-          {(["active", "archived", "all"] as const).map((status) => (
-            <button
-              key={status}
-              type="button"
-              onClick={() => setStatusFilter(status)}
-              className={`rounded-lg px-3 py-1 text-xs font-medium capitalize ${
-                statusFilter === status
-                  ? "bg-[var(--accent)] text-white"
-                  : "text-[var(--text-secondary)] hover:bg-[var(--bg-muted)]"
-              }`}
-            >
-              {status}
-            </button>
-          ))}
-        </div>
+      <Card padding="sm" className="flex flex-wrap items-center justify-between gap-3">
+        <SegmentedControl
+          label="Area status filter"
+          value={statusFilter}
+          options={[
+            { value: "active", label: "Active" },
+            { value: "archived", label: "Archived" },
+            { value: "all", label: "All" },
+          ]}
+          onChange={setStatusFilter}
+        />
 
         <label className="flex items-center gap-2 text-xs text-[var(--text-secondary)]">
           <input
             type="checkbox"
             checked={includeDeleted}
             onChange={(e) => setIncludeDeleted(e.target.checked)}
+            className="accent-[var(--accent)]"
           />
           Show deleted
         </label>
-      </div>
+      </Card>
 
       {actionError && (
         <div

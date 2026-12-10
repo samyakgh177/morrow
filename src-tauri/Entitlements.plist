@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<!--
+  Morrow macOS Hardened Runtime Entitlements
+  Minimal empty dictionary: Morrow is local-first, stores data in app_data_dir,
+  uses WKWebView's isolated Apple-signed WebContent helper, and opens external
+  links via NSWorkspace (tauri-plugin-opener). No broad filesystem, network,
+  camera, microphone, automation, or JIT entitlements are requested.
+-->
+<dict/>
+</plist>

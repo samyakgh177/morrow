@@ -12,6 +12,16 @@ import {
   Trash2,
   Upload,
 } from "lucide-react";
+import {
+  AlertBanner,
+  Button,
+  Card,
+  EmptyState,
+  Input,
+  LoadingState,
+  PageHeader,
+  SegmentedControl,
+} from "../../components/ui";
 import type { PlanStatus } from "../../lib/bindings";
 import { getErrorMessage } from "../../lib/errors";
 import { useUiStore } from "../../stores/ui-store";
@@ -137,85 +147,65 @@ export function PlansPage() {
 
   if (isLoading) {
     return (
-      <div className="mx-auto max-w-4xl rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 text-sm text-[var(--text-secondary)]">
-        Loading Learning Plans…
+      <div className="mx-auto max-w-4xl">
+        <LoadingState label="Loading Learning Plans…" />
       </div>
     );
   }
 
   if (error) {
     return (
-      <div
-        role="alert"
-        className="mx-auto max-w-4xl space-y-3 rounded-xl border border-red-400/50 bg-red-500/10 p-6 text-sm text-red-700 dark:text-red-300"
-      >
-        <p>{getErrorMessage(error, "Failed to load learning plans.")}</p>
-        <button
-          type="button"
-          onClick={() => void refetch()}
-          className="rounded-lg border border-red-400/50 px-3 py-1.5 text-xs font-medium hover:bg-red-500/10"
-        >
-          Retry
-        </button>
+      <div className="mx-auto max-w-4xl">
+        <AlertBanner tone="danger" onRetry={() => void refetch()}>
+          {getErrorMessage(error, "Failed to load learning plans.")}
+        </AlertBanner>
       </div>
     );
   }
 
   return (
-    <div className="mx-auto max-w-4xl space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-semibold text-[var(--text-primary)]">Learning Plans</h1>
-          <p className="text-sm text-[var(--text-secondary)]">
-            Design structured multi-day curricula with phases, tasks, and learning resources.
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setImportModalOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-sm font-medium text-[var(--text-primary)] hover:bg-[var(--bg-muted)]"
-          >
-            <Upload className="h-4 w-4" />
-            Import Plan
-          </button>
-          <button
-            type="button"
-            onClick={() => openPlanModal({ mode: "create" })}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3.5 py-2 text-sm font-medium text-white hover:opacity-90"
-          >
-            <Plus className="h-4 w-4" />
-            New Plan
-          </button>
-        </div>
-      </div>
+    <div className="mx-auto max-w-4xl space-y-6">
+      <PageHeader
+        title="Learning Plans"
+        description="Design structured multi-day curricula with phases, tasks, and learning resources."
+        actions={
+          <>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => setImportModalOpen(true)}
+            >
+              <Upload className="h-3.5 w-3.5" />
+              Import Plan
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={() => openPlanModal({ mode: "create" })}
+            >
+              <Plus className="h-3.5 w-3.5" />
+              New Plan
+            </Button>
+          </>
+        }
+      />
 
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1" role="group" aria-label="Plan status filter">
-            {STATUS_TABS.map((tab) => (
-              <button
-                key={tab.value}
-                type="button"
-                onClick={() => setStatusFilter(tab.value)}
-                className={`rounded-lg px-2.5 py-1 text-xs font-medium ${
-                  statusFilter === tab.value
-                    ? "bg-[var(--accent)] text-white"
-                    : "text-[var(--text-secondary)] hover:bg-[var(--bg-muted)]"
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
+      <Card padding="sm" className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <SegmentedControl
+            label="Plan status filter"
+            value={statusFilter}
+            options={STATUS_TABS}
+            onChange={setStatusFilter}
+          />
 
-          <input
+          <Input
             type="search"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search plans…"
             aria-label="Search plans"
-            className="min-w-44 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-1 text-xs text-[var(--text-primary)]"
+            className="min-w-44 flex-1"
           />
         </div>
 
@@ -224,37 +214,22 @@ export function PlansPage() {
             type="checkbox"
             checked={includeDeleted}
             onChange={(e) => setIncludeDeleted(e.target.checked)}
+            className="accent-[var(--accent)]"
           />
           Show deleted
         </label>
-      </div>
+      </Card>
 
-      {statusMessage && (
-        <div
-          role="status"
-          className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-700 dark:text-emerald-300"
-        >
-          {statusMessage}
-        </div>
-      )}
+      {statusMessage && <AlertBanner tone="success">{statusMessage}</AlertBanner>}
 
-      {actionError && (
-        <div
-          role="alert"
-          className="rounded-xl border border-red-400/50 bg-red-500/10 px-4 py-3 text-sm text-red-700 dark:text-red-300"
-        >
-          {actionError}
-        </div>
-      )}
+      {actionError && <AlertBanner tone="danger">{actionError}</AlertBanner>}
 
       {filteredPlans.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-[var(--border-subtle)] bg-[var(--bg-surface)] p-10 text-center">
-          <BookOpen className="mx-auto mb-2 h-8 w-8 text-[var(--text-secondary)]" />
-          <p className="text-sm font-medium text-[var(--text-primary)]">No plans match this view</p>
-          <p className="mt-1 text-xs text-[var(--text-secondary)]">
-            Create a learning plan to organize phases, days, tasks, and resources.
-          </p>
-        </div>
+        <EmptyState
+          icon={<BookOpen className="h-4 w-4" />}
+          title="No plans match this view"
+          description="Create a learning plan to organize phases, days, tasks, and resources."
+        />
       ) : (
         <ul className="space-y-2.5">
           {filteredPlans.map((plan) => {

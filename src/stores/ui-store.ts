@@ -58,7 +58,9 @@ export interface JournalNoteDraft {
 interface UiState {
   activeRoute: NavRouteId;
   sidebarCollapsed: boolean;
+  commandPaletteOpen: boolean;
   quickCaptureOpen: boolean;
+  createNoteRequested: boolean;
   timeLogsTaskId: string | null;
   pendingTimerSwitchTarget: PendingTimerSwitchTarget | null;
   recurringModal: RecurringModalState | null;
@@ -86,8 +88,13 @@ interface UiState {
   journalEditingNoteId: string | null;
   setActiveRoute: (route: NavRouteId) => void;
   toggleSidebar: () => void;
+  openCommandPalette: () => void;
+  closeCommandPalette: () => void;
+  toggleCommandPalette: () => void;
   openQuickCapture: () => void;
   closeQuickCapture: () => void;
+  requestCreateNote: () => void;
+  clearCreateNoteRequest: () => void;
   openTaskTimeLogs: (taskId: string) => void;
   closeTaskTimeLogs: () => void;
   openTimerSwitchModal: (target: PendingTimerSwitchTarget) => void;
@@ -135,9 +142,10 @@ interface UiState {
   setJournalEditingNoteId: (noteId: string | null) => void;
 }
 
-function hasOtherModalOpen(
+export function hasOtherModalOpen(
   state: UiState,
-  except:
+  except?:
+    | "commandPalette"
     | "quickCapture"
     | "timeLogs"
     | "timerSwitch"
@@ -159,6 +167,7 @@ function hasOtherModalOpen(
     | "planSession",
 ): boolean {
   return (
+    (except !== "commandPalette" && state.commandPaletteOpen) ||
     (except !== "quickCapture" && state.quickCaptureOpen) ||
     (except !== "timeLogs" && state.timeLogsTaskId !== null) ||
     (except !== "timerSwitch" && state.pendingTimerSwitchTarget !== null) ||
@@ -191,7 +200,9 @@ function hasOtherModalOpen(
 export const useUiStore = create<UiState>((set) => ({
   activeRoute: "today",
   sidebarCollapsed: false,
+  commandPaletteOpen: false,
   quickCaptureOpen: false,
+  createNoteRequested: false,
   timeLogsTaskId: null,
   pendingTimerSwitchTarget: null,
   recurringModal: null,
@@ -268,6 +279,24 @@ export const useUiStore = create<UiState>((set) => ({
   },
   setJournalEditingNoteId: (journalEditingNoteId) => set({ journalEditingNoteId }),
   toggleSidebar: () => set((state) => ({ sidebarCollapsed: !state.sidebarCollapsed })),
+  openCommandPalette: () =>
+    set((state) => {
+      if (hasOtherModalOpen(state, "commandPalette")) {
+        return state;
+      }
+      return { commandPaletteOpen: true };
+    }),
+  closeCommandPalette: () => set({ commandPaletteOpen: false }),
+  toggleCommandPalette: () =>
+    set((state) => {
+      if (state.commandPaletteOpen) {
+        return { commandPaletteOpen: false };
+      }
+      if (hasOtherModalOpen(state, "commandPalette")) {
+        return state;
+      }
+      return { commandPaletteOpen: true };
+    }),
   openQuickCapture: () =>
     set((state) => {
       if (hasOtherModalOpen(state, "quickCapture")) {
@@ -276,6 +305,8 @@ export const useUiStore = create<UiState>((set) => ({
       return { quickCaptureOpen: true };
     }),
   closeQuickCapture: () => set({ quickCaptureOpen: false }),
+  requestCreateNote: () => set({ activeRoute: "notes", createNoteRequested: true }),
+  clearCreateNoteRequest: () => set({ createNoteRequested: false }),
   openTaskTimeLogs: (taskId) =>
     set((state) => {
       if (hasOtherModalOpen(state, "timeLogs")) {

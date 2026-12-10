@@ -12,6 +12,20 @@ import {
   Trash2,
 } from "lucide-react";
 import { commands, type Note } from "../../lib/bindings";
+import {
+  AlertBanner,
+  Badge,
+  Button,
+  Card,
+  EmptyState,
+  IconButton,
+  Input,
+  LoadingState,
+  PageHeader,
+  SectionHeading,
+  Select,
+  Textarea,
+} from "../../components/ui";
 import { getErrorMessage } from "../../lib/errors";
 import { queryKeys } from "../../lib/query-keys";
 import {
@@ -226,228 +240,202 @@ export function JournalPage() {
 
   if (loadingToday && !activeDate) {
     return (
-      <div className="mx-auto max-w-4xl rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 text-sm text-[var(--text-secondary)]">
-        Loading Journal…
+      <div className="mx-auto max-w-5xl">
+        <LoadingState label="Loading Journal…" />
       </div>
     );
   }
 
   return (
     <div className="mx-auto max-w-5xl space-y-6">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-semibold text-[var(--text-primary)]">Journal</h1>
-          <p className="text-sm text-[var(--text-secondary)]">
-            Daily reflection and linked Markdown notes by logical day.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            aria-label="Previous day"
-            onClick={() => activeDate && setSelectedDate(shiftIsoDate(activeDate, -1))}
-            className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2 hover:bg-[var(--bg-muted)]"
-          >
-            <ChevronLeft className="h-4 w-4" />
-          </button>
-          <input
-            type="date"
-            aria-label="Journal date"
-            value={activeDate}
-            onChange={(e) => e.target.value && setSelectedDate(e.target.value)}
-            className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1.5 text-sm"
-          />
-          <button
-            type="button"
-            aria-label="Next day"
-            onClick={() => activeDate && setSelectedDate(shiftIsoDate(activeDate, 1))}
-            className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2 hover:bg-[var(--bg-muted)]"
-          >
-            <ChevronRight className="h-4 w-4" />
-          </button>
-          {logicalToday && activeDate !== logicalToday && (
-            <button
-              type="button"
-              onClick={() => setSelectedDate(logicalToday)}
-              className="rounded-lg border border-[var(--border-subtle)] px-3 py-1.5 text-xs font-medium hover:bg-[var(--bg-muted)]"
+      <PageHeader
+        title="Journal"
+        description="Daily reflection and linked Markdown notes by logical day."
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <IconButton
+              aria-label="Previous day"
+              variant="secondary"
+              size="md"
+              onClick={() => activeDate && setSelectedDate(shiftIsoDate(activeDate, -1))}
             >
-              Today
-            </button>
-          )}
-        </div>
-      </header>
+              <ChevronLeft className="h-4 w-4" />
+            </IconButton>
+            <Input
+              type="date"
+              aria-label="Journal date"
+              value={activeDate}
+              onChange={(e) => e.target.value && setSelectedDate(e.target.value)}
+              className="w-auto tabular-nums"
+            />
+            <IconButton
+              aria-label="Next day"
+              variant="secondary"
+              size="md"
+              onClick={() => activeDate && setSelectedDate(shiftIsoDate(activeDate, 1))}
+            >
+              <ChevronRight className="h-4 w-4" />
+            </IconButton>
+            {logicalToday && activeDate !== logicalToday && (
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => setSelectedDate(logicalToday)}
+              >
+                Today
+              </Button>
+            )}
+          </div>
+        }
+      />
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         <div className="space-y-5 lg:col-span-2">
           {reviewError ? (
-            <div
-              role="alert"
-              className="space-y-2 rounded-xl border border-red-400/50 bg-red-500/10 p-5 text-sm text-red-700 dark:text-red-300"
+            <AlertBanner
+              tone="danger"
+              onRetry={() => void refetchReview()}
             >
-              <p>{getErrorMessage(reviewError, "Failed to load daily review.")}</p>
-              <button
-                type="button"
-                onClick={() => void refetchReview()}
-                className="rounded-lg border border-red-400/50 px-3 py-1 text-xs font-medium"
-              >
-                Retry
-              </button>
-            </div>
+              {getErrorMessage(reviewError, "Failed to load daily review.")}
+            </AlertBanner>
           ) : loadingReview ? (
-            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 text-sm text-[var(--text-secondary)]">
-              Loading reflection for {activeDate}…
-            </div>
+            <LoadingState label={`Loading reflection for ${activeDate}…`} />
           ) : (
-            <section className="space-y-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 shadow-xs">
+            <Card padding="lg" className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <BookHeart className="h-4 w-4 text-[var(--accent)]" />
-                  <h2 className="text-sm font-semibold">Reflection for {activeDate}</h2>
+                  <h2 className="text-sm font-semibold text-[var(--text-primary)] tabular-nums">
+                    Reflection for {activeDate}
+                  </h2>
                   {!review ? (
-                    <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
-                      Unsaved draft
-                    </span>
+                    <Badge tone="warning">Unsaved draft</Badge>
                   ) : isDirty ? (
-                    <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
-                      Unsaved edits · v{review.version}
-                    </span>
+                    <Badge tone="warning">Unsaved edits · v{review.version}</Badge>
                   ) : (
-                    <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
-                      Saved · v{review.version}
-                    </span>
+                    <Badge tone="success">Saved · v{review.version}</Badge>
                   )}
                 </div>
 
                 <div className="flex items-center gap-2">
                   {review && (
-                    <button
-                      type="button"
+                    <Button
+                      variant="ghost"
+                      size="sm"
                       disabled={deleteMutation.isPending}
                       onClick={() => void handleDelete()}
                       aria-label="Delete daily review"
-                      className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] px-2.5 py-1.5 text-xs text-red-600 hover:bg-red-500/10 dark:text-red-400"
+                      className="text-[var(--danger-text)] hover:bg-[var(--danger-subtle)]"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                       Delete
-                    </button>
+                    </Button>
                   )}
-                  <button
-                    type="button"
+                  <Button
+                    variant="primary"
+                    size="sm"
                     disabled={upsertMutation.isPending || (!isDirty && Boolean(review))}
                     onClick={() => void handleSave()}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3.5 py-1.5 text-xs font-medium text-white hover:opacity-95 disabled:opacity-40"
                   >
                     <Save className="h-3.5 w-3.5" />
                     {upsertMutation.isPending ? "Saving…" : "Save Reflection"}
-                  </button>
+                  </Button>
                 </div>
               </div>
 
               {statusMessage && (
-                <div
-                  role="status"
-                  className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-700 dark:text-emerald-300"
-                >
-                  {statusMessage}
-                </div>
+                <AlertBanner tone="success">{statusMessage}</AlertBanner>
               )}
 
               {errorMsg && (
-                <div
-                  role="alert"
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-red-400/50 bg-red-500/10 px-3 py-2 text-xs text-red-700 dark:text-red-300"
+                <AlertBanner
+                  tone="danger"
+                  onRetry={() => void refetchReview()}
+                  retryLabel="Reload"
                 >
-                  <span>{errorMsg}</span>
-                  <button
-                    type="button"
-                    onClick={() => void refetchReview()}
-                    className="rounded border border-red-400/50 px-2 py-0.5 font-medium"
-                  >
-                    Reload
-                  </button>
-                </div>
+                  {errorMsg}
+                </AlertBanner>
               )}
 
               <label className="flex flex-col gap-1.5 text-sm">
-                <span className="font-medium">What went well?</span>
-                <textarea
+                <span className="font-medium text-[var(--text-primary)]">What went well?</span>
+                <Textarea
                   rows={3}
                   value={wentWell}
                   onChange={(e) => updateReflectionField("wentWell", e.target.value)}
                   placeholder="Wins, progress, or moments of clarity…"
-                  className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-sm"
+                  className="bg-[var(--bg-canvas)]"
                 />
               </label>
 
               <label className="flex flex-col gap-1.5 text-sm">
-                <span className="font-medium">What could be improved?</span>
-                <textarea
+                <span className="font-medium text-[var(--text-primary)]">What could be improved?</span>
+                <Textarea
                   rows={3}
                   value={toImprove}
                   onChange={(e) => updateReflectionField("toImprove", e.target.value)}
                   placeholder="Friction points, distractions, or adjustments for tomorrow…"
-                  className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-sm"
+                  className="bg-[var(--bg-canvas)]"
                 />
               </label>
 
               <label className="flex flex-col gap-1.5 text-sm">
-                <span className="font-medium">General reflection notes</span>
-                <textarea
+                <span className="font-medium text-[var(--text-primary)]">General reflection notes</span>
+                <Textarea
                   rows={4}
                   value={notes}
                   onChange={(e) => updateReflectionField("notes", e.target.value)}
                   placeholder="Free-form thoughts, observations, or gratitude…"
-                  className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-sm"
+                  className="bg-[var(--bg-canvas)]"
                 />
               </label>
-            </section>
+            </Card>
           )}
 
-          <section className="space-y-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 shadow-xs">
-            <h2 className="text-sm font-semibold">Linked Markdown Notes</h2>
+          <Card padding="lg" className="space-y-4">
+            <SectionHeading title="Linked Markdown Notes" />
             {!review ? (
               <p className="text-xs text-[var(--text-secondary)]">
                 Save today&apos;s reflection first to create or link Markdown notes.
               </p>
             ) : (
               <>
-                <div className="space-y-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3">
+                <div className="space-y-2.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3">
                   <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                    <input
+                    <Input
                       type="text"
                       value={newNoteTitle}
                       onChange={(e) => setNewNoteTitle(e.target.value)}
                       placeholder="New linked note title…"
                       aria-label="New linked note title"
-                      className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs"
+                      className="text-xs"
                     />
-                    <button
-                      type="button"
+                    <Button
+                      variant="primary"
+                      size="sm"
                       disabled={!newNoteTitle.trim() || createNoteMutation.isPending}
                       onClick={() => void handleCreateLinkedNote()}
-                      className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-[var(--accent)] px-3 py-1.5 text-xs font-medium text-white disabled:opacity-40"
                     >
                       <FilePlus2 className="h-3.5 w-3.5" />
                       Create Linked Note
-                    </button>
+                    </Button>
                   </div>
-                  <textarea
+                  <Textarea
                     rows={2}
                     value={newNoteBody}
                     onChange={(e) => setNewNoteBody(e.target.value)}
                     placeholder="# Markdown note content…"
                     aria-label="New linked note body"
-                    className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1.5 font-mono text-xs"
+                    className="font-mono text-xs"
                   />
 
                   {linkableNotes.length > 0 && (
-                    <div className="flex flex-wrap items-center gap-2 border-t border-[var(--border-subtle)] pt-2">
-                      <select
+                    <div className="flex flex-wrap items-center gap-2 border-t border-[var(--border-subtle)] pt-2.5">
+                      <Select
                         aria-label="Select existing note to link"
                         value={selectedLinkNoteId}
                         onChange={(e) => setSelectedLinkNoteId(e.target.value)}
-                        className="flex-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs"
+                        className="flex-1 text-xs"
                       >
                         <option value="">Link an existing note…</option>
                         {linkableNotes.map((n) => (
@@ -455,24 +443,25 @@ export function JournalPage() {
                             {n.title}
                           </option>
                         ))}
-                      </select>
-                      <button
-                        type="button"
+                      </Select>
+                      <Button
+                        variant="secondary"
+                        size="sm"
                         disabled={!selectedLinkNoteId || linkNoteMutation.isPending}
                         onClick={() => void handleLinkExisting()}
-                        className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] px-2.5 py-1.5 text-xs font-medium hover:bg-[var(--bg-surface)] disabled:opacity-40"
                       >
                         <Link2 className="h-3.5 w-3.5" />
                         Link Note
-                      </button>
+                      </Button>
                     </div>
                   )}
                 </div>
 
                 {linkedNotes.length === 0 ? (
-                  <p className="text-xs text-[var(--text-secondary)]">
-                    No Markdown notes linked to this review yet.
-                  </p>
+                  <EmptyState
+                    title="No linked notes yet"
+                    description="Create a new Markdown note above or link an existing note to this reflection."
+                  />
                 ) : (
                   <ul className="space-y-3">
                     {linkedNotes.map((note) => {
@@ -484,22 +473,23 @@ export function JournalPage() {
                       return (
                         <li
                           key={note.id}
-                          className="space-y-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3.5"
+                          className="space-y-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3.5"
                         >
                           <div className="flex flex-wrap items-center justify-between gap-2">
-                            <span className="text-sm font-medium">{note.title}</span>
-                            <div className="flex items-center gap-2">
-                              <button
-                                type="button"
+                            <span className="text-sm font-medium text-[var(--text-primary)]">{note.title}</span>
+                            <div className="flex items-center gap-1.5">
+                              <Button
+                                variant="secondary"
+                                size="sm"
                                 onClick={() =>
                                   isEditing ? setEditingNoteId(null) : openNoteEditor(note)
                                 }
-                                className="rounded border border-[var(--border-subtle)] px-2 py-1 text-[11px] font-medium hover:bg-[var(--bg-surface)]"
                               >
                                 {isEditing ? "Close" : "Edit"}
-                              </button>
-                              <button
-                                type="button"
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="sm"
                                 disabled={unlinkNoteMutation.isPending}
                                 onClick={() =>
                                   void unlinkNoteMutation.mutateAsync({
@@ -509,52 +499,52 @@ export function JournalPage() {
                                   })
                                 }
                                 aria-label={`Unlink ${note.title}`}
-                                className="inline-flex items-center gap-1 rounded border border-[var(--border-subtle)] px-2 py-1 text-[11px] text-[var(--text-secondary)] hover:bg-[var(--bg-surface)]"
                               >
                                 <Link2Off className="h-3 w-3" />
                                 Unlink
-                              </button>
+                              </Button>
                             </div>
                           </div>
 
                           {isEditing ? (
-                            <div className="space-y-2 border-t border-[var(--border-subtle)] pt-2">
+                            <div className="space-y-2 border-t border-[var(--border-subtle)] pt-2.5">
                               <div className="flex items-center justify-between gap-2">
-                                <input
+                                <Input
                                   type="text"
                                   value={noteDraft.title}
                                   onChange={(e) =>
                                     updateNoteDraftField(note, "title", e.target.value)
                                   }
                                   aria-label="Edit linked note title"
-                                  className="flex-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1 text-xs"
+                                  className="flex-1 text-xs"
                                 />
-                                <button
-                                  type="button"
+                                <Button
+                                  variant="secondary"
+                                  size="sm"
                                   onClick={() => setEditingPreview((p) => !p)}
-                                  className="rounded border border-[var(--border-subtle)] px-2.5 py-1 text-[11px] font-medium"
                                 >
                                   {editingPreview ? "Edit Source" : "Preview"}
-                                </button>
+                                </Button>
                               </div>
                               {editingPreview ? (
-                                <div className="rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 text-xs">
+                                <div className="rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 text-xs">
                                   <MarkdownPreview markdown={noteDraft.body} />
                                 </div>
                               ) : (
-                                <textarea
+                                <Textarea
                                   rows={5}
                                   value={noteDraft.body}
                                   onChange={(e) =>
                                     updateNoteDraftField(note, "body", e.target.value)
                                   }
                                   aria-label="Edit linked note Markdown"
-                                  className="w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2 font-mono text-xs"
+                                  className="font-mono text-xs"
                                 />
                               )}
                               <div className="flex justify-end">
-                                <button
-                                  type="button"
+                                <Button
+                                  variant="primary"
+                                  size="sm"
                                   disabled={updateNoteMutation.isPending}
                                   onClick={() =>
                                     void updateNoteMutation.mutateAsync({
@@ -563,10 +553,9 @@ export function JournalPage() {
                                       body: noteDraft.body,
                                     })
                                   }
-                                  className="rounded bg-[var(--accent)] px-3 py-1 text-xs font-medium text-white"
                                 >
                                   {updateNoteMutation.isPending ? "Saving…" : "Save Note"}
-                                </button>
+                                </Button>
                               </div>
                             </div>
                           ) : (
@@ -581,13 +570,11 @@ export function JournalPage() {
                 )}
               </>
             )}
-          </section>
+          </Card>
         </div>
 
-        <aside className="space-y-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 shadow-xs">
-          <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
-            Recent Entries
-          </h2>
+        <Card padding="md" className="h-fit space-y-3">
+          <SectionHeading title="Recent Entries" />
           {recentReviews.length === 0 ? (
             <p className="text-xs text-[var(--text-secondary)]">
               No saved reflections yet.
@@ -599,13 +586,13 @@ export function JournalPage() {
                   <button
                     type="button"
                     onClick={() => setSelectedDate(item.reviewDate)}
-                    className={`w-full rounded-lg border px-3 py-2 text-left text-xs transition-colors ${
+                    className={`w-full rounded-[var(--radius-md)] border px-3 py-2 text-left text-xs transition-colors ${
                       item.reviewDate === activeDate
-                        ? "border-[var(--accent)] bg-[var(--accent)]/10 font-medium"
-                        : "border-[var(--border-subtle)] hover:bg-[var(--bg-canvas)]"
+                        ? "border-[var(--accent)] bg-[var(--accent-subtle)] font-medium text-[var(--text-primary)]"
+                        : "border-[var(--border-subtle)] hover:bg-[var(--bg-hover)]"
                     }`}
                   >
-                    <div className="font-medium">{item.reviewDate}</div>
+                    <div className="font-medium tabular-nums">{item.reviewDate}</div>
                     {item.wentWell && (
                       <div className="mt-0.5 line-clamp-1 text-[11px] text-[var(--text-secondary)]">
                         {item.wentWell}
@@ -616,7 +603,7 @@ export function JournalPage() {
               ))}
             </ul>
           )}
-        </aside>
+        </Card>
       </div>
     </div>
   );

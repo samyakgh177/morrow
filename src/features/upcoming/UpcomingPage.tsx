@@ -1,6 +1,14 @@
 import { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { CalendarClock, Inbox, RefreshCw } from "lucide-react";
+import {
+  AlertBanner,
+  Badge,
+  Button,
+  EmptyState,
+  LoadingState,
+  PageHeader,
+} from "../../components/ui";
 import { commands, type TaskExecution } from "../../lib/bindings";
 import { getErrorMessage } from "../../lib/errors";
 import { queryKeys } from "../../lib/query-keys";
@@ -55,8 +63,8 @@ export function UpcomingPage() {
 
   if (isTodayLoading || isTasksLoading) {
     return (
-      <div className="mx-auto max-w-3xl rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 text-sm text-[var(--text-secondary)]">
-        Loading Upcoming…
+      <div className="mx-auto max-w-4xl">
+        <LoadingState label="Loading Upcoming…" />
       </div>
     );
   }
@@ -64,11 +72,10 @@ export function UpcomingPage() {
   const loadError = todayError ?? tasksError;
   if (loadError || !logicalToday) {
     return (
-      <div
-        role="alert"
-        className="mx-auto max-w-3xl rounded-xl border border-red-400/50 bg-red-500/10 p-6 text-sm text-red-700 dark:text-red-300"
-      >
-        {getErrorMessage(loadError, "Failed to load Upcoming tasks.")}
+      <div className="mx-auto max-w-4xl">
+        <AlertBanner tone="danger">
+          {getErrorMessage(loadError, "Failed to load Upcoming tasks.")}
+        </AlertBanner>
       </div>
     );
   }
@@ -92,37 +99,29 @@ export function UpcomingPage() {
     .sort((a, b) => a.sortOrder - b.sortOrder);
 
   return (
-    <section className="mx-auto max-w-3xl space-y-8">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <div className="flex items-center gap-2">
-            <CalendarClock className="h-5 w-5 text-[var(--accent)]" />
-            <h1 className="text-2xl font-semibold tracking-tight">Upcoming</h1>
-          </div>
-          <p className="mt-1 text-sm text-[var(--text-secondary)]">
-            Future scheduled work after {logicalToday} and your unscheduled manual task backlog.
-          </p>
-        </div>
+    <section className="mx-auto max-w-4xl space-y-7">
+      <PageHeader
+        title="Upcoming"
+        meta={
+          <Badge tone="neutral" className="tabular-nums">
+            After {logicalToday}
+          </Badge>
+        }
+        description={`Future scheduled work after ${logicalToday} and your unscheduled manual task backlog.`}
+        actions={
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={isLifecycleRunning}
+            onClick={() => void runRollover(true).catch(() => {})}
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${isLifecycleRunning ? "animate-spin" : ""}`} />
+            {isLifecycleRunning ? "Refreshing…" : "Refresh"}
+          </Button>
+        }
+      />
 
-        <button
-          type="button"
-          disabled={isLifecycleRunning}
-          onClick={() => void runRollover(true).catch(() => {})}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-muted)] hover:text-[var(--text-primary)] disabled:opacity-50"
-        >
-          <RefreshCw className={`h-3.5 w-3.5 ${isLifecycleRunning ? "animate-spin" : ""}`} />
-          {isLifecycleRunning ? "Refreshing…" : "Refresh"}
-        </button>
-      </header>
-
-      {lifecycleError && (
-        <div
-          role="alert"
-          className="rounded-xl border border-red-400/50 bg-red-500/10 px-4 py-3 text-xs text-red-700 dark:text-red-300"
-        >
-          {lifecycleError}
-        </div>
-      )}
+      {lifecycleError && <AlertBanner tone="danger">{lifecycleError}</AlertBanner>}
 
       <TaskCreateForm
         defaultScheduledDate=""
@@ -137,14 +136,23 @@ export function UpcomingPage() {
         </h2>
 
         {futureGroups.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 text-center text-sm text-[var(--text-secondary)]">
-            No future tasks scheduled after {logicalToday}.
-          </div>
+          <EmptyState
+            icon={<CalendarClock className="h-4 w-4" />}
+            title="Nothing scheduled ahead"
+            description={`No future tasks scheduled after ${logicalToday}.`}
+          />
         ) : (
           <div className="space-y-5">
             {futureGroups.map((group) => (
               <div key={group.date} className="space-y-2">
-                <h3 className="text-sm font-semibold text-[var(--text-primary)]">{group.date}</h3>
+                <div className="flex items-center gap-2">
+                  <h3 className="text-sm font-semibold tabular-nums text-[var(--text-primary)]">
+                    {group.date}
+                  </h3>
+                  <Badge tone="neutral" className="tabular-nums">
+                    {group.tasks.length}
+                  </Badge>
+                </div>
                 <ul className="space-y-2">
                   {group.tasks.map((task) => (
                     <TaskRow key={task.id} task={task} logicalToday={logicalToday} />
@@ -165,9 +173,11 @@ export function UpcomingPage() {
         </div>
 
         {unscheduledTasks.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 text-center text-sm text-[var(--text-secondary)]">
-            No unscheduled manual tasks in your backlog.
-          </div>
+          <EmptyState
+            icon={<Inbox className="h-4 w-4" />}
+            title="No unscheduled manual tasks"
+            description="No unscheduled manual tasks in your backlog."
+          />
         ) : (
           <ul className="space-y-2">
             {unscheduledTasks.map((task) => (

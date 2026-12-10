@@ -1,6 +1,14 @@
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Calendar, ChevronLeft, ChevronRight, Plus, RefreshCw } from "lucide-react";
+import { ChevronLeft, ChevronRight, Plus, RefreshCw } from "lucide-react";
+import {
+  AlertBanner,
+  Badge,
+  Button,
+  LoadingState,
+  PageHeader,
+  SegmentedControl,
+} from "../../components/ui";
 import { commands, type CalendarView } from "../../lib/bindings";
 import { getErrorMessage } from "../../lib/errors";
 import { queryKeys } from "../../lib/query-keys";
@@ -109,8 +117,8 @@ export function CalendarPage() {
 
   if (isTodayLoading || !logicalToday) {
     return (
-      <div className="mx-auto max-w-5xl rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 text-sm text-[var(--text-secondary)]">
-        Loading Calendar…
+      <div className="mx-auto max-w-5xl">
+        <LoadingState label="Loading Calendar…" />
       </div>
     );
   }
@@ -118,11 +126,10 @@ export function CalendarPage() {
   const loadError = todayError ?? eventsError ?? tasksError;
   if (loadError) {
     return (
-      <div
-        role="alert"
-        className="mx-auto max-w-5xl rounded-xl border border-red-400/50 bg-red-500/10 p-6 text-sm text-red-700 dark:text-red-300"
-      >
-        {getErrorMessage(loadError, "Failed to load Calendar.")}
+      <div className="mx-auto max-w-5xl">
+        <AlertBanner tone="danger">
+          {getErrorMessage(loadError, "Failed to load Calendar.")}
+        </AlertBanner>
       </div>
     );
   }
@@ -176,96 +183,79 @@ export function CalendarPage() {
         activeView === "day" ? "max-w-3xl" : "max-w-6xl"
       }`}
     >
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <div className="flex items-center gap-2">
-            <Calendar className="h-5 w-5 text-[var(--accent)]" />
-            <h1 className="text-2xl font-semibold tracking-tight">Calendar</h1>
-            <span className="rounded-full bg-[var(--bg-muted)] px-2.5 py-0.5 text-xs font-medium text-[var(--text-secondary)]">
-              {VIEW_LABELS[activeView]}
-            </span>
-          </div>
-          <p className="mt-1 text-sm text-[var(--text-secondary)]">{headingSubtitle}</p>
-        </div>
+      <PageHeader
+        title="Calendar"
+        meta={<Badge tone="neutral">{VIEW_LABELS[activeView]}</Badge>}
+        description={headingSubtitle}
+        actions={
+          <>
+            <SegmentedControl
+              label="Calendar view"
+              value={activeView}
+              options={[
+                { value: "day", label: "Day" },
+                { value: "week", label: "Week" },
+                { value: "month", label: "Month" },
+              ]}
+              onChange={(view) => setViewModeOverride(view)}
+            />
 
-        <div className="flex flex-wrap items-center gap-2">
-          <div
-            role="group"
-            aria-label="Calendar view"
-            className="inline-flex items-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5"
-          >
-            {(["day", "week", "month"] as const).map((view) => (
+            <div className="inline-flex items-center overflow-hidden rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-[var(--shadow-xs)]">
               <button
-                key={view}
                 type="button"
-                aria-pressed={activeView === view}
-                onClick={() => setViewModeOverride(view)}
-                className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
-                  activeView === view
-                    ? "bg-[var(--accent)] text-[var(--accent-foreground)]"
-                    : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                }`}
+                aria-label={prevLabel}
+                onClick={() => handleStepPeriod(-1)}
+                className="px-2.5 py-1.5 text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
               >
-                {VIEW_LABELS[view]}
+                <ChevronLeft className="h-4 w-4" />
               </button>
-            ))}
-          </div>
+              <button
+                type="button"
+                onClick={() => setSelectedDateOverride(logicalToday)}
+                className="border-x border-[var(--border-subtle)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+              >
+                Today
+              </button>
+              <button
+                type="button"
+                aria-label={nextLabel}
+                onClick={() => handleStepPeriod(1)}
+                className="px-2.5 py-1.5 text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+              >
+                <ChevronRight className="h-4 w-4" />
+              </button>
+            </div>
 
-          <div className="inline-flex items-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
-            <button
-              type="button"
-              aria-label={prevLabel}
-              onClick={() => handleStepPeriod(-1)}
-              className="px-2.5 py-1.5 text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-muted)] hover:text-[var(--text-primary)]"
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={isLifecycleRunning}
+              onClick={() => void runRollover(true).catch(() => {})}
             >
-              <ChevronLeft className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setSelectedDateOverride(logicalToday)}
-              className="border-x border-[var(--border-subtle)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-muted)]"
+              <RefreshCw className={`h-3.5 w-3.5 ${isLifecycleRunning ? "animate-spin" : ""}`} />
+              Refresh
+            </Button>
+
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => openTaskModal({ mode: "create", defaultDate: selectedDate })}
             >
-              Today
-            </button>
-            <button
-              type="button"
-              aria-label={nextLabel}
-              onClick={() => handleStepPeriod(1)}
-              className="px-2.5 py-1.5 text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-muted)] hover:text-[var(--text-primary)]"
+              <Plus className="h-3.5 w-3.5" />
+              New Task
+            </Button>
+
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={() => openEventModal({ mode: "create", defaultDate: selectedDate })}
             >
-              <ChevronRight className="h-4 w-4" />
-            </button>
-          </div>
-
-          <button
-            type="button"
-            disabled={isLifecycleRunning}
-            onClick={() => void runRollover(true).catch(() => {})}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-muted)] hover:text-[var(--text-primary)] disabled:opacity-50"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${isLifecycleRunning ? "animate-spin" : ""}`} />
-            Refresh
-          </button>
-
-          <button
-            type="button"
-            onClick={() => openTaskModal({ mode: "create", defaultDate: selectedDate })}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-muted)]"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            New Task
-          </button>
-
-          <button
-            type="button"
-            onClick={() => openEventModal({ mode: "create", defaultDate: selectedDate })}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3 py-1.5 text-xs font-medium text-[var(--accent-foreground)]"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            New Event
-          </button>
-        </div>
-      </header>
+              <Plus className="h-3.5 w-3.5" />
+              New Event
+            </Button>
+          </>
+        }
+      />
 
       <div className="flex items-center justify-end">
         <label className="inline-flex items-center gap-2 text-xs text-[var(--text-secondary)]">
@@ -273,24 +263,18 @@ export function CalendarPage() {
             type="checkbox"
             checked={includeDeleted}
             onChange={(e) => setIncludeDeleted(e.target.checked)}
+            className="accent-[var(--accent)]"
           />
           <span>Show deleted events</span>
         </label>
       </div>
 
       {(lifecycleError || actionError) && (
-        <div
-          role="alert"
-          className="rounded-xl border border-red-400/50 bg-red-500/10 px-4 py-3 text-xs text-red-700 dark:text-red-300"
-        >
-          {lifecycleError ?? actionError}
-        </div>
+        <AlertBanner tone="danger">{lifecycleError ?? actionError}</AlertBanner>
       )}
 
       {isEventsLoading || isTasksLoading ? (
-        <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 text-sm text-[var(--text-secondary)]">
-          Loading schedule…
-        </div>
+        <LoadingState label="Loading schedule…" />
       ) : activeView === "day" ? (
         <CalendarDayView
           selectedDate={selectedDate}

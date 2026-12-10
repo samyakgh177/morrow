@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, CheckCircle2, DatabaseBackup, RefreshCw, ShieldCheck } from "lucide-react";
+import { AlertTriangle, DatabaseBackup, RefreshCw, ShieldCheck } from "lucide-react";
 import {
   commands,
   type BackupCategory,
@@ -10,6 +10,16 @@ import {
 } from "../../lib/bindings";
 import { getErrorMessage } from "../../lib/errors";
 import { queryKeys } from "../../lib/query-keys";
+import {
+  AlertBanner,
+  Badge,
+  Button,
+  Card,
+  Dialog,
+  EmptyState,
+  LoadingState,
+  SectionHeading,
+} from "../../components/ui";
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -32,28 +42,19 @@ function formatCategory(category: BackupCategory): string {
   }
 }
 
-function integrityBadge(status: BackupIntegrityStatus): { label: string; className: string } {
+function integrityBadge(status: BackupIntegrityStatus): {
+  label: string;
+  tone: "success" | "warning" | "danger" | "neutral";
+} {
   switch (status) {
     case "valid":
-      return {
-        label: "Valid",
-        className: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
-      };
+      return { label: "Valid", tone: "success" };
     case "incompatible_schema":
-      return {
-        label: "Newer Schema",
-        className: "bg-amber-500/15 text-amber-700 dark:text-amber-300",
-      };
+      return { label: "Newer Schema", tone: "warning" };
     case "invalid":
-      return {
-        label: "Invalid",
-        className: "bg-red-500/15 text-red-700 dark:text-red-300",
-      };
+      return { label: "Invalid", tone: "danger" };
     case "unchecked":
-      return {
-        label: "Unchecked",
-        className: "bg-zinc-500/15 text-zinc-700 dark:text-zinc-300",
-      };
+      return { label: "Unchecked", tone: "neutral" };
   }
 }
 
@@ -140,72 +141,56 @@ export function BackupSection() {
   });
 
   return (
-    <section
-      aria-labelledby="backup-restore-heading"
-      className="space-y-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 shadow-xs"
-    >
+    <Card padding="lg" aria-labelledby="backup-restore-heading" className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2
-            id="backup-restore-heading"
-            className="text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]"
-          >
-            Backup & Restore
-          </h2>
-          <p className="mt-1 text-sm text-[var(--text-secondary)]">
+        <div className="space-y-1">
+          <SectionHeading id="backup-restore-heading" title="Backup & Restore" />
+          <p className="text-sm text-[var(--text-secondary)]">
             Scheduled automatic backups run at most once per logical day when Morrow launches.
             Manual backups are never automatically deleted.
           </p>
         </div>
 
         <div className="flex items-center gap-2">
-          <button
-            type="button"
+          <Button
+            variant="secondary"
+            size="sm"
             onClick={() => void refetch()}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-canvas)]"
           >
             <RefreshCw className="h-3.5 w-3.5" />
             Refresh
-          </button>
-          <button
-            type="button"
+          </Button>
+          <Button
+            variant="primary"
+            size="sm"
             disabled={createMutation.isPending}
             onClick={() => createMutation.mutate()}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3.5 py-1.5 text-xs font-medium text-white hover:opacity-95 disabled:opacity-50"
           >
             <DatabaseBackup className="h-3.5 w-3.5" />
             {createMutation.isPending ? "Creating…" : "Create Backup"}
-          </button>
+          </Button>
         </div>
       </div>
 
       {statusMessage && (
-        <div
-          role="status"
-          className="flex items-center gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-700 dark:text-emerald-300"
-        >
-          <CheckCircle2 className="h-4 w-4 shrink-0" />
-          <span>{statusMessage}</span>
-        </div>
+        <AlertBanner tone="success">{statusMessage}</AlertBanner>
       )}
 
       {(actionError || listError) && (
-        <div
-          role="alert"
-          className="rounded-lg border border-red-400/50 bg-red-500/10 px-3 py-2 text-xs text-red-700 dark:text-red-300"
-        >
+        <AlertBanner tone="danger">
           {actionError ?? getErrorMessage(listError, "Failed to load backups.")}
-        </div>
+        </AlertBanner>
       )}
 
       {isLoading ? (
-        <div className="py-4 text-xs text-[var(--text-secondary)]">Loading backups…</div>
+        <LoadingState label="Loading backups…" />
       ) : backups.length === 0 ? (
-        <div className="rounded-lg border border-dashed border-[var(--border-subtle)] p-4 text-center text-xs text-[var(--text-secondary)]">
-          No backups found yet. Create a manual backup to snapshot your workspace.
-        </div>
+        <EmptyState
+          title="No backups found yet"
+          description="Create a manual backup to snapshot your workspace."
+        />
       ) : (
-        <ul className="divide-y divide-[var(--border-subtle)] rounded-lg border border-[var(--border-subtle)]">
+        <ul className="divide-y divide-[var(--border-subtle)] rounded-[var(--radius-md)] border border-[var(--border-subtle)]">
           {backups.map((backup: BackupMetadata) => {
             const badge = integrityBadge(backup.integrityStatus);
             return (
@@ -218,14 +203,10 @@ export function BackupSection() {
                     <span className="font-medium text-[var(--text-primary)]">
                       {backup.filename}
                     </span>
-                    <span className="rounded-md bg-[var(--bg-canvas)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-secondary)]">
-                      {formatCategory(backup.category)}
-                    </span>
-                    <span className={`rounded-md px-2 py-0.5 text-[11px] font-medium ${badge.className}`}>
-                      {badge.label}
-                    </span>
+                    <Badge tone="neutral">{formatCategory(backup.category)}</Badge>
+                    <Badge tone={badge.tone}>{badge.label}</Badge>
                   </div>
-                  <div className="text-[11px] text-[var(--text-secondary)]">
+                  <div className="text-[11px] text-[var(--text-secondary)] tabular-nums">
                     Created {new Date(backup.createdAt).toLocaleString()} ·{" "}
                     {formatBytes(backup.sizeBytes ?? 0)}
                     {backup.schemaVersion !== null && ` · Schema v${backup.schemaVersion}`}
@@ -233,27 +214,27 @@ export function BackupSection() {
                 </div>
 
                 <div className="flex items-center gap-2">
-                  <button
-                    type="button"
+                  <Button
+                    variant="secondary"
+                    size="sm"
                     disabled={verifyMutation.isPending}
                     onClick={() => verifyMutation.mutate(backup.id)}
-                    className="inline-flex items-center gap-1 rounded-md border border-[var(--border-subtle)] px-2.5 py-1 text-[11px] font-medium hover:bg-[var(--bg-canvas)] disabled:opacity-50"
                   >
                     <ShieldCheck className="h-3.5 w-3.5" />
                     Verify
-                  </button>
-                  <button
-                    type="button"
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    size="sm"
                     disabled={
                       backup.integrityStatus !== "valid" ||
                       preflightMutation.isPending ||
                       restoreMutation.isPending
                     }
                     onClick={() => preflightMutation.mutate(backup.id)}
-                    className="rounded-md border border-[var(--border-subtle)] px-2.5 py-1 text-[11px] font-medium hover:bg-[var(--bg-canvas)] disabled:opacity-40"
                   >
                     Restore
-                  </button>
+                  </Button>
                 </div>
               </li>
             );
@@ -261,68 +242,66 @@ export function BackupSection() {
         </ul>
       )}
 
-      {pendingRestore && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="restore-confirm-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
-        >
-          <div className="w-full max-w-md space-y-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 shadow-xl">
-            <h3 id="restore-confirm-title" className="text-base font-semibold">
-              Confirm Backup Restore
-            </h3>
+      <Dialog
+        open={Boolean(pendingRestore)}
+        onClose={() => {
+          if (!restoreMutation.isPending) setPendingRestore(null);
+        }}
+        titleId="restore-confirm-title"
+        title="Confirm Backup Restore"
+      >
+        {pendingRestore && (
+          <div className="space-y-4">
             <p className="text-xs text-[var(--text-secondary)]">
-              Restoring <strong>{pendingRestore.backup.filename}</strong> will replace your
+              Restoring <strong className="text-[var(--text-primary)]">{pendingRestore.backup.filename}</strong> will replace your
               current workspace data. Morrow will automatically create and verify a safety
               backup before replacing the database.
             </p>
 
             {(pendingRestore.hasActiveTimer || pendingRestore.inProgressTaskCount > 0) && (
-              <div
-                role="alert"
-                className="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-200"
-              >
-                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-                <div className="space-y-1">
-                  {pendingRestore.hasActiveTimer && (
-                    <p>
-                      <strong>Active timer running:</strong>{" "}
-                      {pendingRestore.activeTimerTaskTitle ?? "Current task"}. Restoring will
-                      replace the active timer state.
-                    </p>
-                  )}
-                  {pendingRestore.inProgressTaskCount > 0 && (
-                    <p>
-                      {pendingRestore.inProgressTaskCount} in-progress task(s) exist in the
-                      current workspace.
-                    </p>
-                  )}
+              <AlertBanner tone="warning">
+                <div className="flex items-start gap-2">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                  <div className="space-y-1">
+                    {pendingRestore.hasActiveTimer && (
+                      <p>
+                        <strong>Active timer running:</strong>{" "}
+                        {pendingRestore.activeTimerTaskTitle ?? "Current task"}. Restoring will
+                        replace the active timer state.
+                      </p>
+                    )}
+                    {pendingRestore.inProgressTaskCount > 0 && (
+                      <p>
+                        {pendingRestore.inProgressTaskCount} in-progress task(s) exist in the
+                        current workspace.
+                      </p>
+                    )}
+                  </div>
                 </div>
-              </div>
+              </AlertBanner>
             )}
 
             <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
+              <Button
+                variant="secondary"
+                size="sm"
                 disabled={restoreMutation.isPending}
                 onClick={() => setPendingRestore(null)}
-                className="rounded-lg border border-[var(--border-subtle)] px-3.5 py-1.5 text-xs font-medium hover:bg-[var(--bg-canvas)]"
               >
                 Cancel
-              </button>
-              <button
-                type="button"
+              </Button>
+              <Button
+                variant="danger"
+                size="sm"
                 disabled={restoreMutation.isPending}
                 onClick={() => restoreMutation.mutate(pendingRestore.backup.id)}
-                className="rounded-lg bg-red-600 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-red-700 disabled:opacity-50"
               >
                 {restoreMutation.isPending ? "Restoring…" : "Confirm Restore"}
-              </button>
+              </Button>
             </div>
           </div>
-        </div>
-      )}
-    </section>
+        )}
+      </Dialog>
+    </Card>
   );
 }

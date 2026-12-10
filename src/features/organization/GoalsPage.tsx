@@ -1,5 +1,11 @@
 import { useState } from "react";
 import { Pencil, Plus, RotateCcw, Target, Trash2 } from "lucide-react";
+import {
+  AlertBanner,
+  Button,
+  Card,
+  PageHeader,
+} from "../../components/ui";
 import type { GoalStatus } from "../../lib/bindings";
 import { getErrorMessage } from "../../lib/errors";
 import { useUiStore } from "../../stores/ui-store";
@@ -66,35 +72,32 @@ export function GoalsPage() {
 
   if (error) {
     return (
-      <div
-        role="alert"
-        className="mx-auto max-w-4xl rounded-xl border border-red-400/50 bg-red-500/10 p-6 text-sm text-red-700 dark:text-red-300"
-      >
-        {getErrorMessage(error, "Failed to load goals.")}
+      <div className="mx-auto max-w-4xl">
+        <AlertBanner tone="danger">
+          {getErrorMessage(error, "Failed to load goals.")}
+        </AlertBanner>
       </div>
     );
   }
 
   return (
-    <div className="mx-auto max-w-4xl space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-semibold text-[var(--text-primary)]">Goals</h1>
-          <p className="text-sm text-[var(--text-secondary)]">
-            Track outcomes with milestones, linked projects, numeric targets, or manual progress.
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => openGoalModal({ mode: "create" })}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3.5 py-2 text-sm font-medium text-white hover:opacity-90"
-        >
-          <Plus className="h-4 w-4" />
-          New Goal
-        </button>
-      </div>
+    <div className="mx-auto max-w-4xl space-y-6">
+      <PageHeader
+        title="Goals"
+        description="Track outcomes with milestones, linked projects, numeric targets, or manual progress."
+        actions={
+          <Button
+            variant="primary"
+            size="sm"
+            onClick={() => openGoalModal({ mode: "create" })}
+          >
+            <Plus className="h-3.5 w-3.5" />
+            New Goal
+          </Button>
+        }
+      />
 
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3">
+      <Card padding="sm" className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <select
             value={statusFilter}
@@ -131,10 +134,11 @@ export function GoalsPage() {
             type="checkbox"
             checked={includeDeleted}
             onChange={(e) => setIncludeDeleted(e.target.checked)}
+            className="accent-[var(--accent)]"
           />
           Show deleted
         </label>
-      </div>
+      </Card>
 
       {actionError && (
         <div
@@ -275,7 +279,7 @@ export function GoalsPage() {
                 <div className="space-y-1">
                   <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-muted)]">
                     <div
-                      className="h-full rounded-full bg-[var(--accent)]"
+                      className="h-full rounded-full bg-[var(--accent)] transition-[width] duration-[var(--duration-normal)] ease-[var(--ease-standard)]"
                       style={{ width: `${pct}%` }}
                     />
                   </div>

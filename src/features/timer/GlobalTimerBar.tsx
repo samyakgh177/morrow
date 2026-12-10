@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Clock, Square } from "lucide-react";
+import { Button } from "../../components/ui";
 import { getErrorMessage } from "../../lib/errors";
 import { useUiStore } from "../../stores/ui-store";
 import {
@@ -44,12 +45,12 @@ export function GlobalTimerBar() {
   return (
     <section
       aria-label="Active Focus Timer"
-      className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-6 py-2.5"
+      className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-6 py-2.5 shadow-[var(--shadow-xs)]"
     >
       <div className="flex min-w-0 items-center gap-3">
         <span
           aria-hidden="true"
-          className="inline-block h-2.5 w-2.5 shrink-0 rounded-full bg-emerald-500"
+          className="inline-block h-2.5 w-2.5 shrink-0 rounded-full bg-[var(--success-text)]"
         />
         <div className="min-w-0">
           <p className="truncate text-sm font-medium text-[var(--text-primary)]">
@@ -57,11 +58,14 @@ export function GlobalTimerBar() {
           </p>
           <p className="text-xs text-[var(--text-secondary)]">
             Session{" "}
-            <span aria-live="off" className="font-mono font-semibold text-[var(--text-primary)]">
+            <span
+              aria-live="off"
+              className="font-mono font-semibold tabular-nums text-[var(--text-primary)]"
+            >
               {formatElapsedDuration(sessionSeconds)}
             </span>
-            <span className="mx-2 text-[var(--border-subtle)]">|</span>
-            <span>
+            <span className="mx-2 text-[var(--border-strong)]">|</span>
+            <span className="tabular-nums">
               Task logged {formatSummaryDuration(activeTimer.accumulatedClosedSeconds)} (
               {formatSummaryDuration(totalWithSession)} with session)
             </span>
@@ -71,28 +75,28 @@ export function GlobalTimerBar() {
 
       <div className="flex items-center gap-2">
         {stopError && (
-          <span role="alert" className="text-xs text-red-600 dark:text-red-400">
+          <span role="alert" className="text-xs text-[var(--danger-text)]">
             {stopError}
           </span>
         )}
-        <button
-          type="button"
+        <Button
+          variant="secondary"
+          size="sm"
           onClick={() => openTaskTimeLogs(activeTimer.timeLog.taskExecutionId)}
-          className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-1 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-muted)]"
         >
           <Clock className="h-3.5 w-3.5" />
           Time logs
-        </button>
-        <button
-          type="button"
+        </Button>
+        <Button
+          variant="danger"
+          size="sm"
           onClick={handleStop}
           disabled={stopMutation.isPending}
           aria-label="Stop active focus timer"
-          className="inline-flex items-center gap-1.5 rounded-md bg-red-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-red-700 disabled:opacity-60"
         >
           <Square className="h-3 w-3 fill-current" />
           {stopMutation.isPending ? "Stopping..." : "Stop"}
-        </button>
+        </Button>
       </div>
     </section>
   );

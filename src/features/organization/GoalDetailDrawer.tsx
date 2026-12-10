@@ -353,7 +353,7 @@ export function GoalDetailDrawer() {
                   </div>
                   <div className="h-2 w-full overflow-hidden rounded-full bg-[var(--bg-muted)]">
                     <div
-                      className="h-full rounded-full bg-[var(--accent)] transition-all"
+                      className="h-full rounded-full bg-[var(--accent)] transition-[width] duration-[var(--duration-normal)] ease-[var(--ease-standard)]"
                       style={{ width: `${Math.min(100, Math.max(0, progress.percentage ?? 0))}%` }}
                     />
                   </div>

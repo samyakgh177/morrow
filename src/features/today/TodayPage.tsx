@@ -1,6 +1,14 @@
 import { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { RefreshCw, Sun } from "lucide-react";
+import {
+  AlertBanner,
+  Badge,
+  Button,
+  EmptyState,
+  LoadingState,
+  PageHeader,
+} from "../../components/ui";
 import { commands, type TaskExecution } from "../../lib/bindings";
 import { getErrorMessage } from "../../lib/errors";
 import { queryKeys } from "../../lib/query-keys";
@@ -81,8 +89,8 @@ export function TodayPage() {
 
   if (isTodayLoading || isTasksLoading) {
     return (
-      <div className="mx-auto max-w-3xl rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 text-sm text-[var(--text-secondary)]">
-        Loading Today…
+      <div className="mx-auto max-w-4xl">
+        <LoadingState label="Loading Today…" />
       </div>
     );
   }
@@ -90,11 +98,10 @@ export function TodayPage() {
   const loadError = todayError ?? tasksError ?? pendingError;
   if (loadError || !logicalToday) {
     return (
-      <div
-        role="alert"
-        className="mx-auto max-w-3xl rounded-xl border border-red-400/50 bg-red-500/10 p-6 text-sm text-red-700 dark:text-red-300"
-      >
-        {getErrorMessage(loadError, "Failed to load Today view.")}
+      <div className="mx-auto max-w-4xl">
+        <AlertBanner tone="danger">
+          {getErrorMessage(loadError, "Failed to load Today view.")}
+        </AlertBanner>
       </div>
     );
   }
@@ -124,45 +131,58 @@ export function TodayPage() {
   const completedCount = todayAll.filter((t) => t.status === "done").length;
   const planGroups = groupPlanTasks(planTasks);
 
+  const completionPct =
+    todayAll.length > 0 ? Math.round((completedCount / todayAll.length) * 100) : 0;
+
   return (
-    <section className="mx-auto max-w-3xl space-y-6">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <div className="flex items-center gap-2">
-            <Sun className="h-5 w-5 text-[var(--accent)]" />
-            <h1 className="text-2xl font-semibold tracking-tight">Today</h1>
-            <span className="rounded-full bg-[var(--bg-muted)] px-2.5 py-0.5 text-xs font-medium text-[var(--text-secondary)]">
+    <section className="mx-auto max-w-4xl space-y-6">
+      <PageHeader
+        title="Today"
+        meta={
+          <>
+            <Badge tone="neutral" className="tabular-nums">
               {logicalToday}
-            </span>
-          </div>
-          <p className="mt-1 text-sm text-[var(--text-secondary)]">
-            {todayAll.length === 0
-              ? "No tasks scheduled for this logical day yet."
-              : `${completedCount} of ${todayAll.length} completed · Layout: ${
-                  todayLayout === "grouped_by_plan" ? "Grouped by plan" : "Timeline"
-                }`}
-          </p>
-        </div>
+            </Badge>
+            {todayAll.length > 0 && (
+              <Badge tone={completedCount === todayAll.length ? "success" : "accent"} className="tabular-nums">
+                {completedCount}/{todayAll.length} done ({completionPct}%)
+              </Badge>
+            )}
+          </>
+        }
+        description={
+          todayAll.length === 0
+            ? "No tasks scheduled for this logical day yet."
+            : `${completedCount} of ${todayAll.length} completed · Layout: ${
+                todayLayout === "grouped_by_plan" ? "Grouped by plan" : "Timeline"
+              }`
+        }
+        actions={
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={isRolloverRunning}
+            onClick={() => void runRollover(true)}
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${isRolloverRunning ? "animate-spin" : ""}`} />
+            {isRolloverRunning ? "Refreshing…" : "Refresh & Rollover"}
+          </Button>
+        }
+      />
 
-        <button
-          type="button"
-          disabled={isRolloverRunning}
-          onClick={() => void runRollover(true)}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-muted)] hover:text-[var(--text-primary)] disabled:opacity-50"
-        >
-          <RefreshCw className={`h-3.5 w-3.5 ${isRolloverRunning ? "animate-spin" : ""}`} />
-          {isRolloverRunning ? "Refreshing…" : "Refresh & Rollover"}
-        </button>
-      </header>
-
-      {rolloverError && (
+      {todayAll.length > 0 && (
         <div
-          role="alert"
-          className="rounded-xl border border-red-400/50 bg-red-500/10 px-4 py-3 text-xs text-red-700 dark:text-red-300"
+          aria-hidden="true"
+          className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-muted)]"
         >
-          {rolloverError}
+          <div
+            className="h-full rounded-full bg-[var(--accent)] transition-[width] duration-[var(--duration-normal)] ease-[var(--ease-standard)]"
+            style={{ width: `${completionPct}%` }}
+          />
         </div>
       )}
+
+      {rolloverError && <AlertBanner tone="danger">{rolloverError}</AlertBanner>}
 
       <PendingRolloverPanel pendingAsks={pendingAsks} logicalToday={logicalToday} />
 
@@ -177,12 +197,11 @@ export function TodayPage() {
 
       {visibleToday.length === 0 ? (
         <div className="space-y-6">
-          <div className="rounded-xl border border-dashed border-[var(--border-subtle)] bg-[var(--bg-surface)] p-8 text-center">
-            <p className="text-sm font-medium">Your Today list is clear.</p>
-            <p className="mt-1 text-xs text-[var(--text-secondary)]">
-              Add a manual task above, or check Upcoming to schedule work from your backlog.
-            </p>
-          </div>
+          <EmptyState
+            icon={<Sun className="h-4 w-4" />}
+            title="Your Today list is clear."
+            description="Add a manual task above, or check Upcoming to schedule work from your backlog."
+          />
           <ActivePlanSessionsSection />
           <TodayHabitsSection logicalToday={logicalToday} />
         </div>

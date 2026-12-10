@@ -26,6 +26,7 @@ import {
   useResumeEnrollmentMutation,
   useRevisitPlanDayMutation,
   useStartPlanDaySessionMutation,
+  useUpdatePlanMutation,
 } from "./plan-queries";
 
 function enrollmentBadgeClass(status: string): string {
@@ -107,8 +108,10 @@ export function PlanDetailDrawer() {
   const jumpMutation = useJumpToPlanDayMutation();
   const revisitMutation = useRevisitPlanDayMutation();
   const repeatMutation = useRepeatCurrentDayMutation();
+  const updatePlanMutation = useUpdatePlanMutation();
 
   const isMutating =
+    updatePlanMutation.isPending ||
     enrollMutation.isPending ||
     pauseMutation.isPending ||
     resumeMutation.isPending ||
@@ -186,7 +189,7 @@ export function PlanDetailDrawer() {
         aria-modal="true"
         aria-label="Plan details"
         tabIndex={-1}
-        className="flex h-full w-full max-w-2xl flex-col border-l border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-2xl outline-none"
+        className="morrow-drawer-enter flex h-full w-full max-w-2xl flex-col border-l border-[var(--border-subtle)] bg-[var(--bg-elevated)] shadow-[var(--shadow-lg)] outline-none"
       >
         <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-5 py-4">
           <div className="min-w-0">
@@ -285,6 +288,27 @@ export function PlanDetailDrawer() {
                             ? "Add at least one curriculum day before enrolling."
                             : "No active enrollment for this plan."}
                     </p>
+                    {curriculum.plan.status === "draft" &&
+                      !curriculum.plan.deletedAt &&
+                      totalDays > 0 && (
+                        <button
+                          type="button"
+                          disabled={isMutating}
+                          onClick={() =>
+                            void runAction(() =>
+                              updatePlanMutation.mutateAsync({
+                                id: curriculum.plan.id,
+                                status: "ready",
+                                expectedVersion: curriculum.plan.version,
+                              }),
+                            )
+                          }
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3 py-1.5 text-xs font-medium text-[var(--accent-foreground)] disabled:opacity-50"
+                        >
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                          Mark Ready
+                        </button>
+                      )}
                     {curriculum.plan.status === "ready" &&
                       !curriculum.plan.deletedAt &&
                       totalDays > 0 && (

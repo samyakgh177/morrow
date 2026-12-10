@@ -4,12 +4,19 @@ import {
   ArchiveRestore,
   CheckCircle2,
   FileText,
-  Inbox as InboxIcon,
   ListTodo,
   Plus,
   RotateCcw,
   Trash2,
 } from "lucide-react";
+import {
+  AlertBanner,
+  Button,
+  Card,
+  Input,
+  PageHeader,
+  Select,
+} from "../../components/ui";
 import type { InboxItem, InboxItemType, InboxStatus, Priority } from "../../lib/bindings";
 import { getErrorMessage } from "../../lib/errors";
 import { useUiStore } from "../../stores/ui-store";
@@ -172,28 +179,18 @@ export function InboxPage() {
 
   return (
     <section className="mx-auto max-w-5xl space-y-6">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <div className="flex items-center gap-2">
-            <InboxIcon className="h-5 w-5 text-[var(--accent)]" />
-            <h1 className="text-2xl font-semibold tracking-tight">Inbox</h1>
-          </div>
-          <p className="mt-1 text-sm text-[var(--text-secondary)]">
-            Triage captured items and convert them into manual tasks or Markdown notes.
-          </p>
-        </div>
+      <PageHeader
+        title="Inbox"
+        description="Triage captured items and convert them into manual tasks or Markdown notes."
+        actions={
+          <Button variant="primary" size="sm" onClick={openQuickCapture}>
+            <Plus className="h-3.5 w-3.5" />
+            New Capture
+          </Button>
+        }
+      />
 
-        <button
-          type="button"
-          onClick={openQuickCapture}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3.5 py-2 text-xs font-medium text-[var(--accent-foreground)]"
-        >
-          <Plus className="h-3.5 w-3.5" />
-          New Capture
-        </button>
-      </header>
-
-      <div className="flex flex-wrap items-center gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
+      <Card padding="sm" className="flex flex-wrap items-center gap-3">
         <div className="flex flex-wrap gap-1" role="tablist" aria-label="Inbox status filter">
           {(["inbox", "processed", "archived", "all"] as const).map((status) => (
             <button
@@ -202,10 +199,10 @@ export function InboxPage() {
               role="tab"
               aria-selected={statusFilter === status}
               onClick={() => setStatusFilter(status)}
-              className={`rounded-lg px-2.5 py-1 text-xs font-medium capitalize transition-colors ${
+              className={`rounded-[var(--radius-sm)] px-2.5 py-1 text-xs font-medium capitalize transition-colors duration-[var(--duration-fast)] ease-[var(--ease-standard)] ${
                 statusFilter === status
-                  ? "bg-[var(--accent)] text-[var(--accent-foreground)]"
-                  : "text-[var(--text-secondary)] hover:bg-[var(--bg-muted)]"
+                  ? "bg-[var(--accent)] text-[var(--accent-foreground)] shadow-[var(--shadow-xs)]"
+                  : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
               }`}
             >
               {status}
@@ -213,26 +210,26 @@ export function InboxPage() {
           ))}
         </div>
 
-        <select
+        <Select
           aria-label="Filter by capture type"
           value={typeFilter}
           onChange={(e) => setTypeFilter(e.target.value as InboxItemType | "all")}
-          className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-1 text-xs"
+          className="w-auto min-w-28"
         >
           <option value="all">All types</option>
           <option value="task">Task</option>
           <option value="idea">Idea</option>
           <option value="note">Note</option>
           <option value="reminder">Reminder</option>
-        </select>
+        </Select>
 
-        <input
+        <Input
           type="search"
           aria-label="Filter loaded inbox items"
           placeholder="Filter captures…"
           value={searchText}
           onChange={(e) => setSearchText(e.target.value)}
-          className="min-w-44 flex-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-1 text-xs"
+          className="min-w-44 flex-1"
         />
 
         <label className="flex items-center gap-1.5 text-xs text-[var(--text-secondary)]">
@@ -244,34 +241,25 @@ export function InboxPage() {
           />
           Show deleted
         </label>
-      </div>
+      </Card>
 
       {conversionNotice && (
-        <div
-          role="status"
-          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--accent)]/40 bg-[var(--accent)]/10 px-4 py-3 text-xs text-[var(--text-primary)]"
-        >
-          <span className="inline-flex items-center gap-1.5 font-medium">
-            <CheckCircle2 className="h-4 w-4 text-[var(--accent)]" />
-            {conversionNotice}
-          </span>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setActiveRoute("today")}
-              className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1 font-medium hover:bg-[var(--bg-muted)]"
-            >
-              Go to Today
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveRoute("notes")}
-              className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1 font-medium hover:bg-[var(--bg-muted)]"
-            >
-              Open Notes
-            </button>
+        <AlertBanner tone="success">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 font-medium">
+              <CheckCircle2 className="h-4 w-4" />
+              {conversionNotice}
+            </span>
+            <div className="flex items-center gap-2">
+              <Button variant="secondary" size="sm" onClick={() => setActiveRoute("today")}>
+                Go to Today
+              </Button>
+              <Button variant="secondary" size="sm" onClick={() => setActiveRoute("notes")}>
+                Open Notes
+              </Button>
+            </div>
           </div>
-        </div>
+        </AlertBanner>
       )}
 
       {isLoading ? (

@@ -3,9 +3,20 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AppProviders } from "../../app/providers/AppProviders";
+import { useGlobalShortcuts } from "../../app/shortcuts/shortcuts";
 import { QuickCaptureModal } from "./QuickCaptureModal";
 import { useUiStore } from "../../stores/ui-store";
 import { commands, type AppSettings, type InboxItem_Serialize } from "../../lib/bindings";
+
+function QuickCaptureShortcutHarness() {
+  useGlobalShortcuts();
+  return (
+    <>
+      <input aria-label="Outside text input" />
+      <QuickCaptureModal />
+    </>
+  );
+}
 
 const baseSettings: AppSettings = {
   deviceId: "01900000-0000-7000-8000-000000000001",
@@ -79,22 +90,21 @@ describe("QuickCaptureModal", () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <AppProviders queryClient={client} enableRolloverLifecycle={false}>
-        <input aria-label="Outside text input" />
-        <QuickCaptureModal />
+        <QuickCaptureShortcutHarness />
       </AppProviders>,
     );
 
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 
-    // Pressing Ctrl+K while focused in an input does NOT hijack typing
+    // Pressing Ctrl+N while focused in an input does NOT hijack typing
     const outsideInput = screen.getByLabelText("Outside text input");
     outsideInput.focus();
-    fireEvent.keyDown(outsideInput, { key: "k", ctrlKey: true });
+    fireEvent.keyDown(outsideInput, { key: "n", ctrlKey: true });
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 
-    // Pressing Meta+K outside inputs opens Quick Capture and focuses Title
+    // Pressing Meta+N outside inputs opens Quick Capture and focuses Title
     outsideInput.blur();
-    fireEvent.keyDown(window, { key: "k", metaKey: true });
+    fireEvent.keyDown(window, { key: "n", metaKey: true });
     const dialog = await screen.findByRole("dialog");
     expect(dialog).toBeInTheDocument();
     await waitFor(() => {

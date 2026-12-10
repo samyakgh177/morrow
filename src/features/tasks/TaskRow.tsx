@@ -37,9 +37,9 @@ import {
 
 const PRIORITY_STYLES: Record<Priority, string> = {
   low: "bg-[var(--bg-muted)] text-[var(--text-secondary)]",
-  medium: "bg-sky-500/10 text-sky-700 dark:text-sky-300",
-  high: "bg-amber-500/15 text-amber-700 dark:text-amber-300",
-  urgent: "bg-red-500/15 text-red-700 dark:text-red-300",
+  medium: "bg-[var(--info-bg)] text-[var(--info-text)]",
+  high: "bg-[var(--warning-bg)] text-[var(--warning-text)]",
+  urgent: "bg-[var(--danger-bg)] text-[var(--danger-text)]",
 };
 
 interface TaskRowProps {
@@ -249,7 +249,9 @@ export function TaskRow({ task, logicalToday, showDateBadge = false }: TaskRowPr
   return (
     <li
       data-testid={`task-row-${task.id}`}
-      className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3 transition-colors"
+      className={`rounded-[var(--radius-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3 shadow-[var(--shadow-xs)] transition-[border-color,background-color,opacity] duration-[var(--duration-normal)] ease-[var(--ease-standard)] hover:border-[var(--border-strong)] ${
+        isDone || isCancelled ? "opacity-80" : ""
+      }`}
     >
       <div className="flex items-start justify-between gap-3">
         <div className="flex min-w-0 flex-1 items-start gap-3">
@@ -270,21 +272,21 @@ export function TaskRow({ task, logicalToday, showDateBadge = false }: TaskRowPr
               disabled={(!isManual && !isRecurring) || isBusy || isCancelled}
               onClick={handleToggleDone}
               aria-label={isDone ? `Reopen "${task.title}"` : `Complete "${task.title}"`}
-              className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border transition-colors ${
+              className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border transition-[background-color,border-color,transform] duration-[var(--duration-fast)] ease-[var(--ease-standard)] active:scale-95 ${
                 isDone
                   ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-foreground)]"
                   : "border-[var(--border-subtle)] bg-[var(--bg-canvas)] hover:border-[var(--accent)]"
-              } disabled:cursor-not-allowed disabled:opacity-50`}
+              } disabled:cursor-not-allowed disabled:opacity-50 disabled:active:scale-100`}
             >
-              {isDone && <Check className="h-3.5 w-3.5" />}
+              {isDone && <Check className="morrow-check-pop h-3.5 w-3.5" />}
             </button>
           )}
 
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <span
-                className={`text-sm font-medium ${
-                  isDone || isCancelled ? "line-through text-[var(--text-secondary)]" : ""
+                className={`text-sm font-medium transition-colors duration-[var(--duration-fast)] ${
+                  isDone || isCancelled ? "line-through text-[var(--text-secondary)]" : "text-[var(--text-primary)]"
                 }`}
               >
                 {task.title}

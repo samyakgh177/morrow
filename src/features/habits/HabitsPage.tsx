@@ -11,6 +11,15 @@ import {
   RotateCcw,
   Trash2,
 } from "lucide-react";
+import {
+  AlertBanner,
+  Badge,
+  Button,
+  EmptyState,
+  LoadingState,
+  PageHeader,
+  SegmentedControl,
+} from "../../components/ui";
 import type { HabitPeriodState, HabitStatus } from "../../lib/bindings";
 import { getErrorMessage } from "../../lib/errors";
 import { useUiStore } from "../../stores/ui-store";
@@ -28,9 +37,9 @@ import { HabitFormModal } from "./HabitFormModal";
 import { HabitLogModal } from "./HabitLogModal";
 
 const PERIOD_STATE_STYLES: Record<HabitPeriodState, string> = {
-  completed: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
-  rest: "bg-sky-500/15 text-sky-700 dark:text-sky-300",
-  skipped: "bg-amber-500/15 text-amber-700 dark:text-amber-300",
+  completed: "bg-[var(--success-bg)] text-[var(--success-text)]",
+  rest: "bg-[var(--info-bg)] text-[var(--info-text)]",
+  skipped: "bg-[var(--warning-bg)] text-[var(--warning-text)]",
   incomplete: "bg-[var(--bg-muted)] text-[var(--text-secondary)]",
 };
 
@@ -70,19 +79,18 @@ export function HabitsPage() {
 
   if (isLoading) {
     return (
-      <div className="mx-auto max-w-4xl rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 text-sm text-[var(--text-secondary)]">
-        Loading Habits…
+      <div className="mx-auto max-w-4xl">
+        <LoadingState label="Loading Habits…" />
       </div>
     );
   }
 
   if (error) {
     return (
-      <div
-        role="alert"
-        className="mx-auto max-w-4xl rounded-xl border border-red-400/50 bg-red-500/10 p-6 text-sm text-red-700 dark:text-red-300"
-      >
-        {getErrorMessage(error, "Failed to load habits.")}
+      <div className="mx-auto max-w-4xl">
+        <AlertBanner tone="danger">
+          {getErrorMessage(error, "Failed to load habits.")}
+        </AlertBanner>
       </div>
     );
   }
@@ -91,73 +99,53 @@ export function HabitsPage() {
 
   return (
     <section className="mx-auto max-w-4xl space-y-6">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <div className="flex items-center gap-2">
-            <Flame className="h-5 w-5 text-[var(--accent)]" />
-            <h1 className="text-2xl font-semibold tracking-tight">Habits</h1>
-          </div>
-          <p className="mt-1 text-sm text-[var(--text-secondary)]">
-            Manage boolean, numeric, and duration habits and record daily entries.
-          </p>
-        </div>
-
-        <button
-          type="button"
-          onClick={() => openHabitModal({ mode: "create" })}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3 py-1.5 text-xs font-medium text-[var(--accent-foreground)]"
-        >
-          <Plus className="h-3.5 w-3.5" />
-          New Habit
-        </button>
-      </header>
+      <PageHeader
+        title="Habits"
+        description="Manage boolean, numeric, and duration habits and record daily entries."
+        actions={
+          <Button
+            variant="primary"
+            size="sm"
+            onClick={() => openHabitModal({ mode: "create" })}
+          >
+            <Plus className="h-3.5 w-3.5" />
+            New Habit
+          </Button>
+        }
+      />
 
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div
-          role="group"
-          aria-label="Habit status filter"
-          className="inline-flex items-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5"
-        >
-          {(["all", "active", "paused", "archived"] as const).map((st) => (
-            <button
-              key={st}
-              type="button"
-              aria-pressed={statusFilter === st}
-              onClick={() => setStatusFilter(st)}
-              className={`rounded-md px-2.5 py-1 text-xs font-medium capitalize ${
-                statusFilter === st
-                  ? "bg-[var(--accent)] text-[var(--accent-foreground)]"
-                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-              }`}
-            >
-              {st}
-            </button>
-          ))}
-        </div>
+        <SegmentedControl
+          label="Habit status filter"
+          value={statusFilter}
+          options={[
+            { value: "all", label: "All" },
+            { value: "active", label: "Active" },
+            { value: "paused", label: "Paused" },
+            { value: "archived", label: "Archived" },
+          ]}
+          onChange={setStatusFilter}
+        />
 
         <label className="inline-flex items-center gap-2 text-xs text-[var(--text-secondary)]">
           <input
             type="checkbox"
             checked={includeDeleted}
             onChange={(e) => setIncludeDeleted(e.target.checked)}
+            className="accent-[var(--accent)]"
           />
           <span>Show deleted habits</span>
         </label>
       </div>
 
-      {actionError && (
-        <div
-          role="alert"
-          className="rounded-xl border border-red-400/50 bg-red-500/10 px-4 py-3 text-xs text-red-700 dark:text-red-300"
-        >
-          {actionError}
-        </div>
-      )}
+      {actionError && <AlertBanner tone="danger">{actionError}</AlertBanner>}
 
       {items.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-[var(--border-subtle)] bg-[var(--bg-surface)] p-8 text-center text-sm text-[var(--text-secondary)]">
-          No habits found for this filter.
-        </div>
+        <EmptyState
+          icon={<Flame className="h-4 w-4" />}
+          title="No habits found for this filter"
+          description="Create a habit or adjust your status filter."
+        />
       ) : (
         <ul className="space-y-2.5">
           {items.map(({ habit, progress }) => {
@@ -165,7 +153,7 @@ export function HabitsPage() {
             return (
               <li
                 key={habit.id}
-                className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3 ${
+                className={`flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3 shadow-[var(--shadow-xs)] ${
                   isDeleted ? "opacity-60" : ""
                 }`}
               >
@@ -174,15 +162,26 @@ export function HabitsPage() {
                     <span className="text-sm font-medium text-[var(--text-primary)]">
                       {habit.name}
                     </span>
-                    <span className="rounded-full bg-[var(--bg-muted)] px-2 py-0.5 text-[11px] font-medium capitalize text-[var(--text-secondary)]">
+                    <Badge tone="neutral" className="capitalize">
                       {habit.trackingType}
-                    </span>
-                    <span className="rounded-full bg-[var(--bg-muted)] px-2 py-0.5 text-[11px] capitalize text-[var(--text-secondary)]">
+                    </Badge>
+                    <Badge tone="neutral" className="capitalize">
                       {habit.frequency}
-                    </span>
-                    <span className="rounded-full bg-[var(--accent)]/12 px-2 py-0.5 text-[11px] capitalize text-[var(--accent)]">
+                    </Badge>
+                    <Badge
+                      tone={
+                        isDeleted
+                          ? "danger"
+                          : habit.status === "active"
+                            ? "accent"
+                            : habit.status === "paused"
+                              ? "warning"
+                              : "neutral"
+                      }
+                      className="capitalize"
+                    >
                       {isDeleted ? "deleted" : habit.status}
-                    </span>
+                    </Badge>
                   </div>
 
                   {habit.description && (

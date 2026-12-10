@@ -319,7 +319,7 @@ export function TaskTimeLogsDrawer() {
         aria-modal="true"
         aria-labelledby="time-logs-drawer-heading"
         tabIndex={-1}
-        className="flex h-full w-full max-w-lg flex-col border-l border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-2xl"
+        className="morrow-drawer-enter flex h-full w-full max-w-lg flex-col border-l border-[var(--border-subtle)] bg-[var(--bg-elevated)] shadow-[var(--shadow-lg)]"
       >
         <div className="flex items-start justify-between gap-3 border-b border-[var(--border-subtle)] px-5 py-4">
           <div className="min-w-0">

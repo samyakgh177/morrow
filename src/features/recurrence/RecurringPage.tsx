@@ -1,5 +1,14 @@
 import { useRef, useState } from "react";
 import { Pause, Pencil, Play, Plus, Repeat, Square, Trash2 } from "lucide-react";
+import {
+  AlertBanner,
+  Badge,
+  Button,
+  EmptyState,
+  LoadingState,
+  PageHeader,
+  SegmentedControl,
+} from "../../components/ui";
 import type { RecurringSeriesView, RecurringTask, RecurringTaskStatus } from "../../lib/bindings";
 import { getErrorMessage } from "../../lib/errors";
 import { useUiStore } from "../../stores/ui-store";
@@ -84,83 +93,75 @@ export function RecurringPage() {
   };
 
   return (
-    <section className="mx-auto max-w-3xl space-y-6">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <div className="flex items-center gap-2">
-            <Repeat className="h-5 w-5 text-[var(--accent)]" />
-            <h1 className="text-2xl font-semibold tracking-tight">Recurring Tasks</h1>
-          </div>
-          <p className="mt-1 text-sm text-[var(--text-secondary)]">
-            Reusable schedules generating independent daily occurrences without rollover.
-          </p>
-        </div>
-
-        <button
-          type="button"
-          onClick={() => openRecurringModal({ mode: "create" })}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3 py-1.5 text-xs font-medium text-[var(--accent-foreground)]"
-        >
-          <Plus className="h-3.5 w-3.5" />
-          New Recurring Task
-        </button>
-      </header>
-
-      <div className="flex flex-wrap gap-2">
-        {(["all", "active", "paused", "ended"] as const).map((status) => (
-          <button
-            key={status}
-            type="button"
-            onClick={() => setStatusFilter(status)}
-            className={`rounded-lg border px-3 py-1 text-xs font-medium capitalize ${
-              statusFilter === status
-                ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-foreground)]"
-                : "border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)]"
-            }`}
+    <section className="mx-auto max-w-4xl space-y-6">
+      <PageHeader
+        title="Recurring Tasks"
+        description="Reusable schedules generating independent daily occurrences without rollover."
+        actions={
+          <Button
+            variant="primary"
+            size="sm"
+            onClick={() => openRecurringModal({ mode: "create" })}
           >
-            {status}
-          </button>
-        ))}
-      </div>
+            <Plus className="h-3.5 w-3.5" />
+            New Recurring Task
+          </Button>
+        }
+      />
 
-      {actionError && (
-        <p
-          role="alert"
-          className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-700 dark:text-red-300"
-        >
-          {actionError}
-        </p>
-      )}
+      <SegmentedControl
+        label="Recurring task status filter"
+        value={statusFilter}
+        options={[
+          { value: "all", label: "All" },
+          { value: "active", label: "Active" },
+          { value: "paused", label: "Paused" },
+          { value: "ended", label: "Ended" },
+        ]}
+        onChange={setStatusFilter}
+      />
+
+      {actionError && <AlertBanner tone="danger">{actionError}</AlertBanner>}
 
       {isLoading ? (
-        <p className="text-sm text-[var(--text-secondary)]">Loading recurring series…</p>
+        <LoadingState label="Loading recurring series…" />
       ) : loadError ? (
-        <p role="alert" className="text-sm text-red-600 dark:text-red-400">
+        <AlertBanner tone="danger">
           {getErrorMessage(loadError, "Failed to load recurring tasks.")}
-        </p>
+        </AlertBanner>
       ) : seriesList.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 text-center text-sm text-[var(--text-secondary)]">
-          No recurring task series yet. Create one to automatically populate Today and Upcoming.
-        </div>
+        <EmptyState
+          icon={<Repeat className="h-4 w-4" />}
+          title="No recurring task series yet"
+          description="Create one to automatically populate Today and Upcoming."
+        />
       ) : (
-        <ul className="space-y-3">
+        <ul className="space-y-2.5">
           {seriesList.map((series) => {
             const { definition, rule } = series;
+            const statusTone =
+              definition.status === "active"
+                ? "success"
+                : definition.status === "paused"
+                  ? "warning"
+                  : "neutral";
             return (
               <li
                 key={definition.id}
-                className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4"
+                className="rounded-[var(--radius-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 shadow-[var(--shadow-xs)]"
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-sm font-semibold">{definition.title}</span>
-                      <span className="rounded-full bg-[var(--bg-muted)] px-2 py-0.5 text-[11px] font-medium capitalize text-[var(--text-secondary)]">
+                      <span className="text-sm font-semibold text-[var(--text-primary)]">
+                        {definition.title}
+                      </span>
+                      <Badge tone={statusTone} className="capitalize">
                         {definition.status}
-                      </span>
-                      <span className="rounded-full border border-[var(--border-subtle)] px-2 py-0.5 text-[11px] text-[var(--text-secondary)]">
+                      </Badge>
+                      <Badge tone="neutral">
                         Missed: {definition.missedPolicy.replace(/_/g, " ")}
-                      </span>
+                      </Badge>
                     </div>
                     <p className="mt-1 text-xs text-[var(--text-secondary)]">
                       {describeRule(series)} · Starts {rule.startDate}

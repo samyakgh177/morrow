@@ -78,7 +78,7 @@ export function SwitchTimerModal() {
         aria-modal="true"
         aria-labelledby="switch-timer-heading"
         tabIndex={-1}
-        className="w-full max-w-md rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 shadow-xl"
+        className="morrow-dialog-enter max-h-[90vh] w-full max-w-md overflow-y-auto rounded-[var(--radius-xl)] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-5 shadow-[var(--shadow-lg)]"
       >
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-2">

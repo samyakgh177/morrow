@@ -1,5 +1,12 @@
 import { useState } from "react";
 import { Archive, CheckCircle2, FolderKanban, Pencil, Plus, RotateCcw, Trash2 } from "lucide-react";
+import {
+  AlertBanner,
+  Button,
+  Card,
+  LoadingState,
+  PageHeader,
+} from "../../components/ui";
 import type { Priority, ProjectStatus } from "../../lib/bindings";
 import { getErrorMessage } from "../../lib/errors";
 import { useUiStore } from "../../stores/ui-store";
@@ -74,43 +81,40 @@ export function ProjectsPage() {
 
   if (isLoading) {
     return (
-      <div className="mx-auto max-w-4xl rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 text-sm text-[var(--text-secondary)]">
-        Loading Projects…
+      <div className="mx-auto max-w-4xl">
+        <LoadingState label="Loading Projects…" />
       </div>
     );
   }
 
   if (error) {
     return (
-      <div
-        role="alert"
-        className="mx-auto max-w-4xl rounded-xl border border-red-400/50 bg-red-500/10 p-6 text-sm text-red-700 dark:text-red-300"
-      >
-        {getErrorMessage(error, "Failed to load projects.")}
+      <div className="mx-auto max-w-4xl">
+        <AlertBanner tone="danger">
+          {getErrorMessage(error, "Failed to load projects.")}
+        </AlertBanner>
       </div>
     );
   }
 
   return (
-    <div className="mx-auto max-w-4xl space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-semibold text-[var(--text-primary)]">Projects</h1>
-          <p className="text-sm text-[var(--text-secondary)]">
-            Manage multi-step initiatives, link them to goals, and organize tasks and notes.
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => openProjectModal({ mode: "create" })}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3.5 py-2 text-sm font-medium text-white hover:opacity-90"
-        >
-          <Plus className="h-4 w-4" />
-          New Project
-        </button>
-      </div>
+    <div className="mx-auto max-w-4xl space-y-6">
+      <PageHeader
+        title="Projects"
+        description="Manage multi-step initiatives, link them to goals, and organize tasks and notes."
+        actions={
+          <Button
+            variant="primary"
+            size="sm"
+            onClick={() => openProjectModal({ mode: "create" })}
+          >
+            <Plus className="h-3.5 w-3.5" />
+            New Project
+          </Button>
+        }
+      />
 
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3">
+      <Card padding="sm" className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <select
             value={statusFilter}
@@ -160,10 +164,11 @@ export function ProjectsPage() {
             type="checkbox"
             checked={includeDeleted}
             onChange={(e) => setIncludeDeleted(e.target.checked)}
+            className="accent-[var(--accent)]"
           />
           Show deleted
         </label>
-      </div>
+      </Card>
 
       {actionError && (
         <div

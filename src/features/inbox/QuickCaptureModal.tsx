@@ -37,15 +37,7 @@ function getFocusableElements(container: HTMLElement): HTMLElement[] {
 
 export function QuickCaptureModal() {
   const isOpen = useUiStore((s) => s.quickCaptureOpen);
-  const hasBlockingModalOpen = useUiStore(
-    (s) =>
-      s.pendingTimerSwitchTarget !== null ||
-      s.timeLogsTaskId !== null ||
-      s.recurringModal !== null ||
-      s.editingRecurringOccurrence !== null,
-  );
   const closeQuickCapture = useUiStore((s) => s.closeQuickCapture);
-  const openQuickCapture = useUiStore((s) => s.openQuickCapture);
   const captureMutation = useCaptureInboxMutation();
   const titleInputRef = useRef<HTMLInputElement | null>(null);
   const dialogRef = useRef<HTMLDivElement | null>(null);
@@ -112,31 +104,11 @@ export function QuickCaptureModal() {
         }
         return;
       }
-
-      const target = e.target as HTMLElement | null;
-      const isTextInput =
-        target !== null &&
-        (target.tagName === "INPUT" ||
-          target.tagName === "TEXTAREA" ||
-          target.tagName === "SELECT" ||
-          target.isContentEditable);
-
-      if (!isTextInput && (e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === "k") {
-        if (!isOpen && hasBlockingModalOpen) {
-          return;
-        }
-        e.preventDefault();
-        if (isOpen) {
-          closeQuickCapture();
-        } else {
-          openQuickCapture();
-        }
-      }
     };
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [isOpen, hasBlockingModalOpen, openQuickCapture, closeQuickCapture]);
+  }, [isOpen, closeQuickCapture]);
 
   useEffect(() => {
     if (!isOpen) return undefined;
@@ -211,12 +183,12 @@ export function QuickCaptureModal() {
       role="dialog"
       aria-modal="true"
       aria-labelledby="quick-capture-heading"
-      className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 p-4 pt-20"
+      className="morrow-fade-in fixed inset-0 z-50 flex items-start justify-center bg-[var(--bg-overlay)] p-4 pt-8 sm:pt-20"
     >
       <div
         ref={dialogRef}
         tabIndex={-1}
-        className="w-full max-w-lg rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 shadow-xl outline-none"
+        className="morrow-dialog-enter max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-[var(--radius-xl)] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-5 shadow-[var(--shadow-lg)] outline-none"
       >
         <div className="mb-4 flex items-center justify-between">
           <div className="flex items-center gap-2">

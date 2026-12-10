@@ -1,5 +1,5 @@
 import { QueryClient } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AppProviders } from "../../app/providers/AppProviders";
@@ -217,5 +217,141 @@ describe("Plans Import & Export UI", () => {
 
     await user.click(screen.getByRole("button", { name: "Export Backend Engineering CSV" }));
     expect(await screen.findByText(/Exported "Backend Engineering" as CSV\./i)).toBeInTheDocument();
+  });
+
+  it("supports pasting CSV/JSON content directly and drag-and-dropping plan files", async () => {
+    const user = userEvent.setup();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+    vi.mocked(commands.previewPlanImport).mockResolvedValue({
+      isValid: true,
+      errors: [],
+      plan: {
+        title: "Rust Bootcamp",
+        description: null,
+        days: [
+          {
+            dayNumber: 1,
+            title: "Ownership",
+            description: null,
+            phaseTitle: "Core",
+            phaseOrder: 0,
+            tasks: [],
+          },
+        ],
+      },
+      duplicatePlanId: null,
+      duplicatePlanTitle: null,
+      suggestedTitle: null,
+      totalPhases: 1,
+      totalDays: 1,
+      totalTasks: 0,
+      totalResources: 0,
+    });
+
+    render(
+      <AppProviders queryClient={client} enableRolloverLifecycle={false}>
+        <PlansPage />
+      </AppProviders>,
+    );
+
+    await screen.findByText("Backend Engineering");
+    await user.click(screen.getByRole("button", { name: "Import Plan" }));
+
+    // Paste CSV directly into textarea
+    const pasteBox = screen.getByLabelText("Paste plan JSON or CSV");
+    await user.click(pasteBox);
+    await user.paste("plan_title,day_number,day_title\nRust Bootcamp,1,Ownership");
+
+    await waitFor(() => {
+      expect(commands.previewPlanImport).toHaveBeenCalledWith(
+        "csv",
+        "plan_title,day_number,day_title\nRust Bootcamp,1,Ownership",
+        null,
+      );
+    });
+    expect(await screen.findByText("Rust Bootcamp")).toBeInTheDocument();
+
+    // Unsupported dropped file shows clear error
+    const dropzone = screen.getByTestId("plan-dropzone");
+    const badFile = new File(["hello"], "notes.txt", { type: "text/plain" });
+    fireEvent.drop(dropzone, { dataTransfer: { files: [badFile] } });
+    expect(await screen.findByText(/Unsupported file type/i)).toBeInTheDocument();
+
+    // Dropping a valid .json file previews it
+    const jsonFile = new File(['{"schemaVersion":1}'], "bootcamp.json", {
+      type: "application/json",
+    });
+    fireEvent.drop(dropzone, { dataTransfer: { files: [jsonFile] } });
+
+    await waitFor(() => {
+      expect(commands.previewPlanImport).toHaveBeenLastCalledWith(
+        "json",
+        '{"schemaVersion":1}',
+        null,
+      );
+    });
+    expect(await screen.findByText(/bootcamp\.json/i)).toBeInTheDocument();
+  });
+
+  it("provides copyable and viewable JSON and CSV conversion prompts", async () => {
+    const user = userEvent.setup();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+    render(
+      <AppProviders queryClient={client} enableRolloverLifecycle={false}>
+        <PlansPage />
+      </AppProviders>,
+    );
+
+    await screen.findByText("Backend Engineering");
+    await user.click(screen.getByRole("button", { name: "Import Plan" }));
+
+    const writeTextSpy = vi.spyOn(navigator.clipboard, "writeText");
+
+    await user.click(screen.getByRole("button", { name: "Copy JSON Prompt" }));
+    expect(writeTextSpy).toHaveBeenCalledWith(
+      expect.stringContaining('"schemaVersion": 1'),
+    );
+    expect(await screen.findByRole("button", { name: "Copied JSON Prompt" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Copy CSV Prompt" }));
+    expect(writeTextSpy).toHaveBeenCalledWith(
+      expect.stringContaining("plan_title,plan_description,day_number"),
+    );
+    expect(await screen.findByRole("button", { name: "Copied CSV Prompt" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "View Prompt" }));
+    expect(screen.getByTestId("conversion-prompt-preview")).toBeInTheDocument();
+  });
+
+  it("manages focus, Escape close, and accessible description on PlanImportModal", async () => {
+    const user = userEvent.setup();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+    render(
+      <AppProviders queryClient={client} enableRolloverLifecycle={false}>
+        <PlansPage />
+      </AppProviders>,
+    );
+
+    const importBtn = await screen.findByRole("button", { name: "Import Plan" });
+    importBtn.focus();
+    await user.click(importBtn);
+
+    const dialog = await screen.findByRole("dialog", { name: "Import Learning Plan" });
+    expect(dialog).toHaveAttribute("aria-describedby", "plan-import-title-description");
+
+    await waitFor(() => {
+      expect(dialog.contains(document.activeElement)).toBe(true);
+    });
+
+    await user.keyboard("{Escape}");
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog", { name: "Import Learning Plan" })).not.toBeInTheDocument();
+    });
+    await waitFor(() => {
+      expect(importBtn).toHaveFocus();
+    });
   });
 });

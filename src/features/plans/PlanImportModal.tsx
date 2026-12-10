@@ -1,8 +1,84 @@
-import { useState, type ChangeEvent } from "react";
-import { AlertTriangle, CheckCircle2, FileUp, Upload, X } from "lucide-react";
+import { useState, type ChangeEvent, type ClipboardEvent, type DragEvent } from "react";
+import { AlertTriangle, Check, CheckCircle2, Copy, FileUp, Upload } from "lucide-react";
+import { Button, Dialog, SegmentedControl, Textarea } from "../../components/ui";
 import type { PlanImportFormat, PlanImportPreview } from "../../lib/bindings";
 import { getErrorMessage } from "../../lib/errors";
 import { useImportPlanMutation, usePreviewPlanImportMutation } from "./plan-queries";
+
+const JSON_CONVERSION_PROMPT = `Convert the plan I provide below into Morrow Import JSON (schemaVersion: 1).
+If I have not pasted a plan yet, ask me to paste it.
+
+Return a single \`json\` code block matching this structure:
+{
+  "schemaVersion": 1,
+  "plan": {
+    "title": "Plan Title",
+    "description": "Short summary",
+    "days": [
+      {
+        "dayNumber": 1,
+        "title": "Day 1 Title",
+        "description": "",
+        "phaseTitle": "Phase Name",
+        "phaseOrder": 0,
+        "tasks": [
+          {
+            "title": "Task Title",
+            "description": "",
+            "priority": "medium",
+            "estimatedMinutes": 30,
+            "notes": "",
+            "resources": [
+              {
+                "resourceType": "link",
+                "title": "Resource Title",
+                "url": "https://example.com",
+                "notes": ""
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}
+
+Constraints:
+- dayNumber: 1, 2, 3... in order. phaseOrder: 0, 1, 2...
+- priority: low | medium | high | urgent
+- estimatedMinutes: positive integer or null
+- resources: [] if none; resourceType: link | video | article | doc | book | exercise | other; url must start with http:// or https://
+
+Plan to convert:
+`;
+
+const CSV_CONVERSION_PROMPT = `Convert the plan I provide below into Morrow Import CSV.
+If I have not pasted a plan yet, ask me to paste it.
+
+Return a single \`csv\` code block with this exact 13-column header:
+plan_title,plan_description,day_number,phase_title,phase_order,day_title,day_description,task_title,task_description,priority,estimated_minutes,task_notes,resources
+
+Constraints:
+- Every row MUST have exactly 13 columns. Never add extra columns; merge any extra remarks into task_notes.
+- plan_title and plan_description MUST be character-for-character identical on every row (keep plan_description short, under 10 words, or leave it blank on all rows).
+- Repeat day_number, phase_title, phase_order, day_title, and day_description on every task row for that day.
+- day_number: 1, 2, 3... in order. phase_order: 0, 1, 2...
+- priority: low | medium | high | urgent
+- estimated_minutes: positive integer or blank
+- resources: [] if none, or a valid JSON array with http:// or https:// URLs (resourceType: link | video | article | doc | book | exercise | other)
+- Empty day: one row with blank task columns and [] for resources.
+- Quote any CSV cell containing commas, quotes, or newlines.
+
+Plan to convert:
+`;
+
+function detectFormatFromContent(raw: string, fallback: PlanImportFormat): PlanImportFormat {
+  const trimmed = raw.trim();
+  if (!trimmed) return fallback;
+  if (trimmed.startsWith("{") || trimmed.startsWith("[")) return "json";
+  if (trimmed.includes(",") || trimmed.includes("plan_title")) return "csv";
+  return fallback;
+}
 
 export function PlanImportModal({
   isOpen,
@@ -20,11 +96,12 @@ export function PlanImportModal({
   const [allowDuplicateCopy, setAllowDuplicateCopy] = useState(false);
   const [preview, setPreview] = useState<PlanImportPreview | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
+  const [copiedPrompt, setCopiedPrompt] = useState<PlanImportFormat | null>(null);
+  const [showPromptFormat, setShowPromptFormat] = useState<PlanImportFormat | null>(null);
 
   const previewMutation = usePreviewPlanImportMutation();
   const importMutation = useImportPlanMutation();
-
-  if (!isOpen) return null;
 
   const runPreview = async (
     nextFormat: PlanImportFormat,
@@ -52,12 +129,19 @@ export function PlanImportModal({
     }
   };
 
-  const handleFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const detectedFormat: PlanImportFormat = file.name.toLowerCase().endsWith(".csv")
-      ? "csv"
-      : "json";
+  const processFile = async (file: File) => {
+    const lowerName = file.name.toLowerCase();
+    if (
+      !lowerName.endsWith(".json") &&
+      !lowerName.endsWith(".csv") &&
+      file.type !== "application/json" &&
+      file.type !== "text/csv"
+    ) {
+      setPreview(null);
+      setErrorMsg("Unsupported file type. Please choose or drop a .json or .csv file.");
+      return;
+    }
+    const detectedFormat: PlanImportFormat = lowerName.endsWith(".csv") ? "csv" : "json";
     setFormat(detectedFormat);
     setFileName(file.name);
     setOverrideTitle("");
@@ -65,6 +149,64 @@ export function PlanImportModal({
     const text = await file.text();
     setContent(text);
     await runPreview(detectedFormat, text, "");
+  };
+
+  const handleFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    await processFile(file);
+  };
+
+  const handleDragOver = (e: DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!isDragging) setIsDragging(true);
+  };
+
+  const handleDragLeave = (e: DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+    setIsDragging(false);
+  };
+
+  const handleDrop = async (e: DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragging(false);
+    const file = e.dataTransfer?.files?.[0];
+    if (!file) return;
+    await processFile(file);
+  };
+
+  const handlePaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
+    const pasted =
+      e.clipboardData?.getData("text/plain") || e.clipboardData?.getData("text");
+    if (!pasted || content.trim().length > 0) return;
+    e.preventDefault();
+    const detectedFormat = detectFormatFromContent(pasted, format);
+    setFormat(detectedFormat);
+    setFileName(null);
+    setOverrideTitle("");
+    setAllowDuplicateCopy(false);
+    setContent(pasted);
+    void runPreview(detectedFormat, pasted, "");
+  };
+
+  const handleCopyPrompt = async (targetFormat: PlanImportFormat) => {
+    const promptText =
+      targetFormat === "json" ? JSON_CONVERSION_PROMPT : CSV_CONVERSION_PROMPT;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(promptText);
+      }
+      setCopiedPrompt(targetFormat);
+      window.setTimeout(() => {
+        setCopiedPrompt((prev) => (prev === targetFormat ? null : prev));
+      }, 2000);
+    } catch {
+      setShowPromptFormat(targetFormat);
+    }
   };
 
   const handleConfirmImport = async () => {
@@ -88,68 +230,74 @@ export function PlanImportModal({
     Boolean(preview?.duplicatePlanId) && !allowDuplicateCopy && !overrideTitle.trim();
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="plan-import-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+    <Dialog
+      open={isOpen}
+      onClose={() => {
+        if (!importMutation.isPending) onClose();
+      }}
+      isBusy={importMutation.isPending}
+      titleId="plan-import-title"
+      title="Import Learning Plan"
+      description="Import a structured plan from JSON or CSV. Imported plans always start as draft."
+      maxWidthClass="max-w-2xl"
     >
-      <div className="max-h-[90vh] w-full max-w-2xl space-y-4 overflow-y-auto rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 shadow-xl">
-        <div className="flex items-center justify-between">
-          <div>
-            <h2 id="plan-import-title" className="text-base font-semibold">
-              Import Learning Plan
-            </h2>
-            <p className="text-xs text-[var(--text-secondary)]">
-              Import a structured plan from JSON or CSV. Imported plans always start as{" "}
-              <strong>draft</strong>.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close import modal"
-            className="rounded-md p-1 text-[var(--text-secondary)] hover:bg-[var(--bg-muted)]"
-          >
-            <X className="h-4 w-4" />
-          </button>
+      <div className="space-y-4">
+
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <SegmentedControl
+            label="Import format"
+            value={format}
+            options={[
+              { value: "json", label: "JSON" },
+              { value: "csv", label: "CSV" },
+            ]}
+            onChange={(next) => {
+              setFormat(next);
+              void runPreview(next, content, overrideTitle);
+            }}
+          />
+          {content.trim() && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                setFileName(null);
+                setContent("");
+                setOverrideTitle("");
+                setAllowDuplicateCopy(false);
+                setPreview(null);
+                setErrorMsg(null);
+              }}
+            >
+              Clear
+            </Button>
+          )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] p-0.5 text-xs">
-            <button
-              type="button"
-              onClick={() => {
-                setFormat("json");
-                void runPreview("json", content, overrideTitle);
-              }}
-              className={`rounded-md px-2.5 py-1 font-medium ${
-                format === "json"
-                  ? "bg-[var(--accent)] text-white"
-                  : "text-[var(--text-secondary)]"
-              }`}
-            >
-              JSON
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setFormat("csv");
-                void runPreview("csv", content, overrideTitle);
-              }}
-              className={`rounded-md px-2.5 py-1 font-medium ${
-                format === "csv"
-                  ? "bg-[var(--accent)] text-white"
-                  : "text-[var(--text-secondary)]"
-              }`}
-            >
-              CSV
-            </button>
-          </div>
-
-          <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] px-3 py-1.5 text-xs font-medium hover:bg-[var(--bg-canvas)]">
-            <FileUp className="h-3.5 w-3.5" />
-            <span>{fileName ? `Selected: ${fileName}` : "Choose .json or .csv file"}</span>
+        <div
+          data-testid="plan-dropzone"
+          onDragEnter={handleDragOver}
+          onDragOver={handleDragOver}
+          onDragLeave={handleDragLeave}
+          onDrop={(e) => void handleDrop(e)}
+          className={`flex flex-col items-center justify-center gap-2 rounded-[var(--radius-lg)] border-2 border-dashed px-4 py-5 text-center transition-colors duration-[var(--duration-fast)] ${
+            isDragging
+              ? "border-[var(--accent)] bg-[var(--accent-subtle)]"
+              : "border-[var(--border-subtle)] bg-[var(--bg-canvas)] hover:border-[var(--border-strong)]"
+          }`}
+        >
+          <FileUp className="h-5 w-5 text-[var(--text-secondary)]" />
+          <p className="text-xs text-[var(--text-secondary)]">
+            {fileName ? (
+              <>
+                Selected: <strong className="text-[var(--text-primary)]">{fileName}</strong>
+              </>
+            ) : (
+              "Drag & drop a .json or .csv file here, or choose from disk"
+            )}
+          </p>
+          <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] shadow-[var(--shadow-xs)] hover:bg-[var(--bg-hover)]">
+            <span>{fileName ? "Choose another file" : "Choose .json or .csv file"}</span>
             <input
               type="file"
               accept=".json,.csv,application/json,text/csv"
@@ -158,6 +306,96 @@ export function PlanImportModal({
               aria-label="Select plan file"
             />
           </label>
+        </div>
+
+        <div className="space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <label
+              htmlFor="plan-paste-input"
+              className="text-xs font-medium text-[var(--text-secondary)]"
+            >
+              Or paste {format.toUpperCase()} content directly
+            </label>
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={!content.trim() || previewMutation.isPending}
+              onClick={() => void runPreview(format, content, overrideTitle)}
+            >
+              Preview Content
+            </Button>
+          </div>
+          <Textarea
+            id="plan-paste-input"
+            rows={4}
+            aria-label="Paste plan JSON or CSV"
+            value={content}
+            onPaste={handlePaste}
+            onChange={(e) => {
+              setFileName(null);
+              setContent(e.target.value);
+              setPreview(null);
+              setErrorMsg(null);
+            }}
+            placeholder={
+              format === "json"
+                ? '{"schemaVersion": 1, "plan": { "title": "...", "days": [...] }}'
+                : "plan_title,plan_description,day_number,phase_title,phase_order,day_title,..."
+            }
+            className="font-mono text-xs"
+          />
+        </div>
+
+        <div className="space-y-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs text-[var(--text-secondary)]">
+              Have a plan in another format? Copy a prompt to convert it for Morrow:
+            </span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => void handleCopyPrompt("json")}
+              >
+                {copiedPrompt === "json" ? (
+                  <Check className="h-3.5 w-3.5 text-[var(--success-text)]" />
+                ) : (
+                  <Copy className="h-3.5 w-3.5" />
+                )}
+                {copiedPrompt === "json" ? "Copied JSON Prompt" : "Copy JSON Prompt"}
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => void handleCopyPrompt("csv")}
+              >
+                {copiedPrompt === "csv" ? (
+                  <Check className="h-3.5 w-3.5 text-[var(--success-text)]" />
+                ) : (
+                  <Copy className="h-3.5 w-3.5" />
+                )}
+                {copiedPrompt === "csv" ? "Copied CSV Prompt" : "Copy CSV Prompt"}
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() =>
+                  setShowPromptFormat((prev) => (prev === format ? null : format))
+                }
+              >
+                {showPromptFormat ? "Hide Prompt" : "View Prompt"}
+              </Button>
+            </div>
+          </div>
+
+          {showPromptFormat && (
+            <pre
+              data-testid="conversion-prompt-preview"
+              className="max-h-40 overflow-auto rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5 font-mono text-[11px] whitespace-pre-wrap text-[var(--text-secondary)]"
+            >
+              {showPromptFormat === "json" ? JSON_CONVERSION_PROMPT : CSV_CONVERSION_PROMPT}
+            </pre>
+          )}
         </div>
 
         {previewMutation.isPending && (
@@ -309,6 +547,6 @@ export function PlanImportModal({
           </button>
         </div>
       </div>
-    </div>
+    </Dialog>
   );
 }

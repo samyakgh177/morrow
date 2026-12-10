@@ -1,22 +1,55 @@
+import { lazy, Suspense } from "react";
 import { AppShell } from "./app/layout/AppShell";
 import { NAV_ITEMS } from "./app/navigation/nav-items";
 import { AppProviders } from "./app/providers/AppProviders";
-import { CalendarPage } from "./features/calendar/CalendarPage";
-import { HabitsPage } from "./features/habits/HabitsPage";
-import { HistoryPage } from "./features/history/HistoryPage";
-import { InboxPage } from "./features/inbox/InboxPage";
-import { JournalPage } from "./features/journal/JournalPage";
-import { NotesPage } from "./features/notes/NotesPage";
-import { AreasPage } from "./features/organization/AreasPage";
-import { GoalsPage } from "./features/organization/GoalsPage";
-import { ProjectsPage } from "./features/organization/ProjectsPage";
-import { ModulePlaceholder } from "./features/placeholder/ModulePlaceholder";
-import { PlansPage } from "./features/plans/PlansPage";
-import { RecurringPage } from "./features/recurrence/RecurringPage";
-import { SettingsPage } from "./features/settings/SettingsPage";
+import { LoadingState } from "./components/ui";
 import { TodayPage } from "./features/today/TodayPage";
-import { UpcomingPage } from "./features/upcoming/UpcomingPage";
 import { useUiStore } from "./stores/ui-store";
+
+const UpcomingPage = lazy(() =>
+  import("./features/upcoming/UpcomingPage").then((m) => ({ default: m.UpcomingPage })),
+);
+const CalendarPage = lazy(() =>
+  import("./features/calendar/CalendarPage").then((m) => ({ default: m.CalendarPage })),
+);
+const RecurringPage = lazy(() =>
+  import("./features/recurrence/RecurringPage").then((m) => ({ default: m.RecurringPage })),
+);
+const HabitsPage = lazy(() =>
+  import("./features/habits/HabitsPage").then((m) => ({ default: m.HabitsPage })),
+);
+const InboxPage = lazy(() =>
+  import("./features/inbox/InboxPage").then((m) => ({ default: m.InboxPage })),
+);
+const NotesPage = lazy(() =>
+  import("./features/notes/NotesPage").then((m) => ({ default: m.NotesPage })),
+);
+const AreasPage = lazy(() =>
+  import("./features/organization/AreasPage").then((m) => ({ default: m.AreasPage })),
+);
+const GoalsPage = lazy(() =>
+  import("./features/organization/GoalsPage").then((m) => ({ default: m.GoalsPage })),
+);
+const ProjectsPage = lazy(() =>
+  import("./features/organization/ProjectsPage").then((m) => ({ default: m.ProjectsPage })),
+);
+const PlansPage = lazy(() =>
+  import("./features/plans/PlansPage").then((m) => ({ default: m.PlansPage })),
+);
+const JournalPage = lazy(() =>
+  import("./features/journal/JournalPage").then((m) => ({ default: m.JournalPage })),
+);
+const HistoryPage = lazy(() =>
+  import("./features/history/HistoryPage").then((m) => ({ default: m.HistoryPage })),
+);
+const SettingsPage = lazy(() =>
+  import("./features/settings/SettingsPage").then((m) => ({ default: m.SettingsPage })),
+);
+const ModulePlaceholder = lazy(() =>
+  import("./features/placeholder/ModulePlaceholder").then((m) => ({
+    default: m.ModulePlaceholder,
+  })),
+);
 
 function ActiveScreen() {
   const activeRoute = useUiStore((s) => s.activeRoute);
@@ -24,48 +57,44 @@ function ActiveScreen() {
   if (activeRoute === "today") {
     return <TodayPage />;
   }
+
+  let screen;
   if (activeRoute === "upcoming") {
-    return <UpcomingPage />;
-  }
-  if (activeRoute === "calendar") {
-    return <CalendarPage />;
-  }
-  if (activeRoute === "recurring") {
-    return <RecurringPage />;
-  }
-  if (activeRoute === "habits") {
-    return <HabitsPage />;
-  }
-  if (activeRoute === "inbox") {
-    return <InboxPage />;
-  }
-  if (activeRoute === "goals") {
-    return <GoalsPage />;
-  }
-  if (activeRoute === "projects") {
-    return <ProjectsPage />;
-  }
-  if (activeRoute === "areas") {
-    return <AreasPage />;
-  }
-  if (activeRoute === "plans") {
-    return <PlansPage />;
-  }
-  if (activeRoute === "notes") {
-    return <NotesPage />;
-  }
-  if (activeRoute === "journal") {
-    return <JournalPage />;
-  }
-  if (activeRoute === "history") {
-    return <HistoryPage />;
-  }
-  if (activeRoute === "settings") {
-    return <SettingsPage />;
+    screen = <UpcomingPage />;
+  } else if (activeRoute === "calendar") {
+    screen = <CalendarPage />;
+  } else if (activeRoute === "recurring") {
+    screen = <RecurringPage />;
+  } else if (activeRoute === "habits") {
+    screen = <HabitsPage />;
+  } else if (activeRoute === "inbox") {
+    screen = <InboxPage />;
+  } else if (activeRoute === "goals") {
+    screen = <GoalsPage />;
+  } else if (activeRoute === "projects") {
+    screen = <ProjectsPage />;
+  } else if (activeRoute === "areas") {
+    screen = <AreasPage />;
+  } else if (activeRoute === "plans") {
+    screen = <PlansPage />;
+  } else if (activeRoute === "notes") {
+    screen = <NotesPage />;
+  } else if (activeRoute === "journal") {
+    screen = <JournalPage />;
+  } else if (activeRoute === "history") {
+    screen = <HistoryPage />;
+  } else if (activeRoute === "settings") {
+    screen = <SettingsPage />;
+  } else {
+    const currentItem = NAV_ITEMS.find((item) => item.id === activeRoute) ?? NAV_ITEMS[0];
+    screen = <ModulePlaceholder item={currentItem} />;
   }
 
-  const currentItem = NAV_ITEMS.find((item) => item.id === activeRoute) ?? NAV_ITEMS[0];
-  return <ModulePlaceholder item={currentItem} />;
+  return (
+    <Suspense fallback={<LoadingState label="Loading view…" />}>
+      {screen}
+    </Suspense>
+  );
 }
 
 export function App() {

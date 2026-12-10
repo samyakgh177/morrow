@@ -7,6 +7,38 @@ import { commands, type AppSettings } from "../../lib/bindings";
 import { getErrorMessage } from "../../lib/errors";
 import { queryKeys } from "../../lib/query-keys";
 import { BackupSection } from "./BackupSection";
+import {
+  AlertBanner,
+  Button,
+  Card,
+  Input,
+  PageHeader,
+  SectionHeading,
+  Select,
+} from "../../components/ui";
+
+const FALLBACK_TIMEZONES = [
+  "UTC",
+  "Asia/Kolkata",
+  "America/New_York",
+  "America/Chicago",
+  "America/Denver",
+  "America/Los_Angeles",
+  "Europe/London",
+  "Europe/Berlin",
+  "Asia/Tokyo",
+  "Asia/Singapore",
+  "Australia/Sydney",
+];
+
+function getSupportedTimezones(): string[] {
+  const intlAny = Intl as unknown as { supportedValuesOf?: (key: string) => string[] };
+  const supported = intlAny.supportedValuesOf?.("timeZone");
+  if (supported && supported.length > 0) {
+    return supported;
+  }
+  return FALLBACK_TIMEZONES;
+}
 
 const settingsFormSchema = z.object({
   theme: z.enum(["dark", "light", "system"]),
@@ -64,6 +96,7 @@ export function SettingsPage() {
     register,
     handleSubmit,
     reset,
+    setValue,
     formState: { errors, isDirty },
   } = useForm<SettingsFormValues>({
     resolver: zodResolver(settingsFormSchema),
@@ -110,11 +143,10 @@ export function SettingsPage() {
 
   if (loadError) {
     return (
-      <div
-        role="alert"
-        className="mx-auto max-w-2xl rounded-xl border border-red-400/50 bg-red-500/10 p-6 text-sm text-red-700 dark:text-red-300"
-      >
-        {getErrorMessage(loadError, "Failed to load settings.")}
+      <div className="mx-auto max-w-3xl">
+        <AlertBanner tone="danger">
+          {getErrorMessage(loadError, "Failed to load settings.")}
+        </AlertBanner>
       </div>
     );
   }
@@ -124,257 +156,251 @@ export function SettingsPage() {
     : null;
 
   return (
-    <section className="mx-auto max-w-2xl space-y-6">
-      <header>
-        <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
-        <p className="mt-1 text-sm text-[var(--text-secondary)]">
-          Persisted in local SQLite via Rust application services and typed IPC bindings.
-        </p>
-      </header>
+    <section className="mx-auto max-w-3xl space-y-6">
+      <PageHeader
+        title="Settings"
+        description="Persisted in local SQLite via Rust application services and typed IPC bindings."
+      />
 
-      <form
-        onSubmit={handleSubmit((values) => mutation.mutate(values))}
-        className="space-y-6 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 shadow-xs"
-      >
-        <div className="space-y-3">
-          <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
-            General & Logical Day
-          </h2>
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <label className="flex flex-col gap-1.5 text-sm">
-              <span className="font-medium">Theme</span>
-              <select
-                {...register("theme")}
-                className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-sm"
-              >
-                <option value="system">System</option>
-                <option value="light">Light</option>
-                <option value="dark">Dark</option>
-              </select>
-            </label>
-
-            <label className="flex flex-col gap-1.5 text-sm">
-              <span className="font-medium">Time Format</span>
-              <select
-                {...register("timeFormat")}
-                className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-sm"
-              >
-                <option value="24h">24-hour</option>
-                <option value="12h">12-hour</option>
-              </select>
-            </label>
-
-            <label className="flex flex-col gap-1.5 text-sm">
-              <span className="font-medium">Week Starts On</span>
-              <select
-                {...register("weekStartsOn")}
-                className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-sm"
-              >
-                <option value="monday">Monday</option>
-                <option value="sunday">Sunday</option>
-                <option value="saturday">Saturday</option>
-              </select>
-            </label>
-
-            <label className="flex flex-col gap-1.5 text-sm">
-              <span className="font-medium">Today Layout</span>
-              <select
-                {...register("todayLayout")}
-                className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-sm"
-              >
-                <option value="timeline">Timeline</option>
-                <option value="grouped_by_plan">Grouped by plan</option>
-              </select>
-            </label>
-
-            <label className="flex flex-col gap-1.5 text-sm">
-              <span className="font-medium">Timezone (IANA)</span>
-              <input
-                type="text"
-                {...register("timezone")}
-                placeholder="e.g. America/Los_Angeles"
-                className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-sm"
-              />
-              {errors.timezone && (
-                <span className="text-xs text-red-600 dark:text-red-400">
-                  {errors.timezone.message}
-                </span>
-              )}
-            </label>
-
-            <label className="flex flex-col gap-1.5 text-sm">
-              <span className="font-medium">Logical Day Start (HH:MM)</span>
-              <input
-                type="text"
-                {...register("dayStartTime")}
-                placeholder="04:00"
-                className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-sm"
-              />
-              {errors.dayStartTime && (
-                <span className="text-xs text-red-600 dark:text-red-400">
-                  {errors.dayStartTime.message}
-                </span>
-              )}
-            </label>
-          </div>
-        </div>
-
-        <div className="space-y-4 border-t border-[var(--border-subtle)] pt-5">
-          <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
-            Tasks & Rollover
-          </h2>
-
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <label className="flex flex-col gap-1.5 text-sm">
-              <span className="font-medium">Default Task Priority</span>
-              <select
-                {...register("defaultPriority")}
-                className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-sm"
-              >
-                <option value="low">Low</option>
-                <option value="medium">Medium</option>
-                <option value="high">High</option>
-                <option value="urgent">Urgent</option>
-              </select>
-            </label>
-
-            <label className="flex flex-col gap-1.5 text-sm">
-              <span className="font-medium">Default Rollover Policy</span>
-              <select
-                {...register("defaultRolloverPolicy")}
-                className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-sm"
-              >
-                <option value="carry_forward">Carry forward</option>
-                <option value="ask">Ask before carrying forward</option>
-                <option value="never">Never roll over</option>
-              </select>
-            </label>
-          </div>
-
+      <Card padding="lg">
+        <form
+          onSubmit={handleSubmit((values) => mutation.mutate(values))}
+          className="space-y-6"
+        >
           <div className="space-y-3">
-            <label className="flex items-start gap-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 text-sm">
-              <input
-                type="checkbox"
-                {...register("autoRolloverEnabled")}
-                className="mt-1 h-4 w-4 rounded border-[var(--border-subtle)] accent-[var(--accent)]"
-              />
-              <span>
-                <span className="block font-medium">Automatic rollover enabled</span>
-                <span className="block text-xs text-[var(--text-secondary)]">
-                  Automatically moves overdue manual tasks with policy &ldquo;carry_forward&rdquo;
-                  to logical Today. When disabled, tasks are not moved silently, while tasks set to
-                  &ldquo;ask&rdquo; still surface for your decision.
-                </span>
-              </span>
-            </label>
-
-            <label className="flex items-start gap-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 text-sm">
-              <input
-                type="checkbox"
-                {...register("askBeforeCarryForward")}
-                className="mt-1 h-4 w-4 rounded border-[var(--border-subtle)] accent-[var(--accent)]"
-              />
-              <span>
-                <span className="block font-medium">Ask before carrying forward</span>
-                <span className="block text-xs text-[var(--text-secondary)]">
-                  Prompts for confirmation on &ldquo;carry_forward&rdquo; tasks too instead of
-                  moving them automatically. Tasks whose own policy is &ldquo;ask&rdquo; always
-                  prompt regardless of this toggle.
-                </span>
-              </span>
-            </label>
-
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <label className="flex items-center gap-2.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 text-sm">
-                <input
-                  type="checkbox"
-                  {...register("showCompletedTasks")}
-                  className="h-4 w-4 rounded border-[var(--border-subtle)] accent-[var(--accent)]"
-                />
-                <span className="font-medium">Show completed tasks</span>
+            <SectionHeading title="General & Logical Day" />
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <label className="flex flex-col gap-1.5 text-sm">
+                <span className="font-medium text-[var(--text-primary)]">Theme</span>
+                <Select {...register("theme")}>
+                  <option value="system">System</option>
+                  <option value="light">Light</option>
+                  <option value="dark">Dark</option>
+                </Select>
               </label>
 
-              <label className="flex items-center gap-2.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 text-sm">
-                <input
-                  type="checkbox"
-                  {...register("showCancelledTasks")}
-                  className="h-4 w-4 rounded border-[var(--border-subtle)] accent-[var(--accent)]"
+              <label className="flex flex-col gap-1.5 text-sm">
+                <span className="font-medium text-[var(--text-primary)]">Time Format</span>
+                <Select {...register("timeFormat")}>
+                  <option value="24h">24-hour</option>
+                  <option value="12h">12-hour</option>
+                </Select>
+              </label>
+
+              <label className="flex flex-col gap-1.5 text-sm">
+                <span className="font-medium text-[var(--text-primary)]">Week Starts On</span>
+                <Select {...register("weekStartsOn")}>
+                  <option value="monday">Monday</option>
+                  <option value="sunday">Sunday</option>
+                  <option value="saturday">Saturday</option>
+                </Select>
+              </label>
+
+              <label className="flex flex-col gap-1.5 text-sm">
+                <span className="font-medium text-[var(--text-primary)]">Today Layout</span>
+                <Select {...register("todayLayout")}>
+                  <option value="timeline">Timeline</option>
+                  <option value="grouped_by_plan">Grouped by plan</option>
+                </Select>
+              </label>
+
+              <div className="flex flex-col gap-1.5 text-sm">
+                <div className="flex items-center justify-between gap-2">
+                  <label htmlFor="settings-timezone" className="font-medium text-[var(--text-primary)]">
+                    Timezone (IANA)
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const detected = Intl.DateTimeFormat().resolvedOptions().timeZone;
+                      if (detected) {
+                        setValue("timezone", detected, {
+                          shouldDirty: true,
+                          shouldValidate: true,
+                        });
+                      }
+                    }}
+                    className="text-xs font-medium text-[var(--accent)] hover:underline"
+                  >
+                    Use System
+                  </button>
+                </div>
+                <Input
+                  id="settings-timezone"
+                  type="text"
+                  list="iana-timezone-list"
+                  {...register("timezone")}
+                  placeholder="e.g. Asia/Kolkata"
                 />
-                <span className="font-medium">Show cancelled tasks</span>
+                <datalist id="iana-timezone-list">
+                  {getSupportedTimezones().map((tz) => (
+                    <option key={tz} value={tz} />
+                  ))}
+                </datalist>
+                {errors.timezone && (
+                  <span className="text-xs text-[var(--danger-text)]">
+                    {errors.timezone.message}
+                  </span>
+                )}
+              </div>
+
+              <label className="flex flex-col gap-1.5 text-sm">
+                <span className="font-medium text-[var(--text-primary)]">Logical Day Start (HH:MM)</span>
+                <Input
+                  type="text"
+                  {...register("dayStartTime")}
+                  placeholder="04:00"
+                  className="tabular-nums"
+                />
+                {errors.dayStartTime && (
+                  <span className="text-xs text-[var(--danger-text)]">
+                    {errors.dayStartTime.message}
+                  </span>
+                )}
               </label>
             </div>
           </div>
-        </div>
 
-        <div className="space-y-4 border-t border-[var(--border-subtle)] pt-5">
-          <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
-            Automatic Backups
-          </h2>
+          <div className="space-y-4 border-t border-[var(--border-subtle)] pt-5">
+            <SectionHeading title="Tasks & Rollover" />
 
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <label className="flex items-start gap-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 text-sm">
-              <input
-                type="checkbox"
-                {...register("autoBackupEnabled")}
-                className="mt-1 h-4 w-4 rounded border-[var(--border-subtle)] accent-[var(--accent)]"
-              />
-              <span>
-                <span className="block font-medium">Automatic daily backup</span>
-                <span className="block text-xs text-[var(--text-secondary)]">
-                  Runs once per logical day when Morrow launches.
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <label className="flex flex-col gap-1.5 text-sm">
+                <span className="font-medium text-[var(--text-primary)]">Default Task Priority</span>
+                <Select {...register("defaultPriority")}>
+                  <option value="low">Low</option>
+                  <option value="medium">Medium</option>
+                  <option value="high">High</option>
+                  <option value="urgent">Urgent</option>
+                </Select>
+              </label>
+
+              <label className="flex flex-col gap-1.5 text-sm">
+                <span className="font-medium text-[var(--text-primary)]">Default Rollover Policy</span>
+                <Select {...register("defaultRolloverPolicy")}>
+                  <option value="carry_forward">Carry forward</option>
+                  <option value="ask">Ask before carrying forward</option>
+                  <option value="never">Never roll over</option>
+                </Select>
+              </label>
+            </div>
+
+            <div className="space-y-3">
+              <label className="flex items-start gap-3 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 text-sm">
+                <input
+                  type="checkbox"
+                  {...register("autoRolloverEnabled")}
+                  className="mt-1 h-4 w-4 rounded border-[var(--border-subtle)] accent-[var(--accent)]"
+                />
+                <span>
+                  <span className="block font-medium text-[var(--text-primary)]">Automatic rollover enabled</span>
+                  <span className="block text-xs text-[var(--text-secondary)]">
+                    Automatically moves overdue manual tasks with policy &ldquo;carry_forward&rdquo;
+                    to logical Today. When disabled, tasks are not moved silently, while tasks set to
+                    &ldquo;ask&rdquo; still surface for your decision.
+                  </span>
                 </span>
-              </span>
-            </label>
+              </label>
 
-            <label className="flex flex-col gap-1.5 text-sm">
-              <span className="font-medium">Scheduled Backup Retention Count</span>
-              <input
-                type="number"
-                min={1}
-                max={365}
-                {...register("backupRetentionCount", { valueAsNumber: true })}
-                className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-sm"
-              />
-              {errors.backupRetentionCount && (
-                <span className="text-xs text-red-600 dark:text-red-400">
-                  {errors.backupRetentionCount.message}
+              <label className="flex items-start gap-3 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 text-sm">
+                <input
+                  type="checkbox"
+                  {...register("askBeforeCarryForward")}
+                  className="mt-1 h-4 w-4 rounded border-[var(--border-subtle)] accent-[var(--accent)]"
+                />
+                <span>
+                  <span className="block font-medium text-[var(--text-primary)]">Ask before carrying forward</span>
+                  <span className="block text-xs text-[var(--text-secondary)]">
+                    Prompts for confirmation on &ldquo;carry_forward&rdquo; tasks too instead of
+                    moving them automatically. Tasks whose own policy is &ldquo;ask&rdquo; always
+                    prompt regardless of this toggle.
+                  </span>
                 </span>
+              </label>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <label className="flex items-center gap-2.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 text-sm">
+                  <input
+                    type="checkbox"
+                    {...register("showCompletedTasks")}
+                    className="h-4 w-4 rounded border-[var(--border-subtle)] accent-[var(--accent)]"
+                  />
+                  <span className="font-medium text-[var(--text-primary)]">Show completed tasks</span>
+                </label>
+
+                <label className="flex items-center gap-2.5 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 text-sm">
+                  <input
+                    type="checkbox"
+                    {...register("showCancelledTasks")}
+                    className="h-4 w-4 rounded border-[var(--border-subtle)] accent-[var(--accent)]"
+                  />
+                  <span className="font-medium text-[var(--text-primary)]">Show cancelled tasks</span>
+                </label>
+              </div>
+            </div>
+          </div>
+
+          <div className="space-y-4 border-t border-[var(--border-subtle)] pt-5">
+            <SectionHeading title="Automatic Backups" />
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <label className="flex items-start gap-3 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 text-sm">
+                <input
+                  type="checkbox"
+                  {...register("autoBackupEnabled")}
+                  className="mt-1 h-4 w-4 rounded border-[var(--border-subtle)] accent-[var(--accent)]"
+                />
+                <span>
+                  <span className="block font-medium text-[var(--text-primary)]">Automatic daily backup</span>
+                  <span className="block text-xs text-[var(--text-secondary)]">
+                    Runs once per logical day when Morrow launches.
+                  </span>
+                </span>
+              </label>
+
+              <label className="flex flex-col gap-1.5 text-sm">
+                <span className="font-medium text-[var(--text-primary)]">Scheduled Backup Retention Count</span>
+                <Input
+                  type="number"
+                  min={1}
+                  max={365}
+                  {...register("backupRetentionCount", { valueAsNumber: true })}
+                  className="tabular-nums"
+                />
+                {errors.backupRetentionCount && (
+                  <span className="text-xs text-[var(--danger-text)]">
+                    {errors.backupRetentionCount.message}
+                  </span>
+                )}
+              </label>
+            </div>
+          </div>
+
+          {mutationErrorMessage && (
+            <AlertBanner tone="danger">{mutationErrorMessage}</AlertBanner>
+          )}
+
+          {mutation.isSuccess && !isDirty && (
+            <AlertBanner tone="success">Settings saved.</AlertBanner>
+          )}
+
+          <div className="flex items-center justify-between border-t border-[var(--border-subtle)] pt-4">
+            <div className="text-xs text-[var(--text-secondary)] tabular-nums">
+              <span>Version {settings?.version ?? 1}</span>
+              {settings?.deviceId && (
+                <span className="ml-3">Device {settings.deviceId.slice(0, 8)}…</span>
               )}
-            </label>
+            </div>
+            <Button
+              type="submit"
+              variant="primary"
+              disabled={mutation.isPending || !isDirty}
+            >
+              {mutation.isPending ? "Saving…" : "Save Settings"}
+            </Button>
           </div>
-        </div>
-
-        {mutationErrorMessage && (
-          <div
-            role="alert"
-            className="rounded-lg border border-red-400/50 bg-red-500/10 px-3 py-2 text-xs text-red-700 dark:text-red-300"
-          >
-            {mutationErrorMessage}
-          </div>
-        )}
-
-        {mutation.isSuccess && !isDirty && (
-          <p role="status" className="text-xs text-[var(--accent)]">
-            Settings saved.
-          </p>
-        )}
-
-        <div className="flex items-center justify-between border-t border-[var(--border-subtle)] pt-4">
-          <div className="text-xs text-[var(--text-secondary)]">
-            <span>Version {settings?.version ?? 1}</span>
-            {settings?.deviceId && (
-              <span className="ml-3">Device {settings.deviceId.slice(0, 8)}…</span>
-            )}
-          </div>
-          <button
-            type="submit"
-            disabled={mutation.isPending || !isDirty}
-            className="rounded-lg bg-[var(--accent)] px-4 py-2 text-sm font-medium text-[var(--accent-foreground)] disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {mutation.isPending ? "Saving…" : "Save Settings"}
-          </button>
-        </div>
-      </form>
+        </form>
+      </Card>
 
       <BackupSection />
     </section>

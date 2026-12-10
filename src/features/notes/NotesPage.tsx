@@ -1,9 +1,8 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Archive,
   ArchiveRestore,
   Eye,
-  FileText,
   Pencil,
   Pin,
   PinOff,
@@ -11,8 +10,10 @@ import {
   RotateCcw,
   Trash2,
 } from "lucide-react";
+import { Button, Card, Input, PageHeader, Textarea } from "../../components/ui";
 import type { Note, NoteStatus } from "../../lib/bindings";
 import { getErrorMessage } from "../../lib/errors";
+import { useUiStore } from "../../stores/ui-store";
 import { RelationshipPickers } from "../organization/RelationshipPickers";
 import { ActivityHistoryPanel } from "../shared/ActivityHistoryPanel";
 import { MarkdownPreview } from "./MarkdownPreview";
@@ -48,6 +49,15 @@ export function NotesPage() {
   const [isCreating, setIsCreating] = useState(false);
   const [viewMode, setViewMode] = useState<"edit" | "preview">("edit");
   const [actionError, setActionError] = useState<string | null>(null);
+  const createNoteRequested = useUiStore((s) => s.createNoteRequested);
+  const clearCreateNoteRequest = useUiStore((s) => s.clearCreateNoteRequest);
+
+  useEffect(() => {
+    if (createNoteRequested) {
+      setIsCreating(true);
+      clearCreateNoteRequest();
+    }
+  }, [createNoteRequested, clearCreateNoteRequest]);
 
   // Create note state
   const [newTitle, setNewTitle] = useState("");
@@ -245,65 +255,56 @@ export function NotesPage() {
 
   return (
     <section className="mx-auto max-w-5xl space-y-6">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <div className="flex items-center gap-2">
-            <FileText className="h-5 w-5 text-[var(--accent)]" />
-            <h1 className="text-2xl font-semibold tracking-tight">Notes</h1>
-          </div>
-          <p className="mt-1 text-sm text-[var(--text-secondary)]">
-            Markdown notes stored verbatim locally with safe preview rendering.
-          </p>
-        </div>
-
-        <button
-          type="button"
-          onClick={() => {
-            setActionError(null);
-            setIsCreating((prev) => !prev);
-          }}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3.5 py-2 text-xs font-medium text-[var(--accent-foreground)]"
-        >
-          <Plus className="h-3.5 w-3.5" />
-          New Note
-        </button>
-      </header>
+      <PageHeader
+        title="Notes"
+        description="Markdown notes stored verbatim locally with safe preview rendering."
+        actions={
+          <Button
+            variant="primary"
+            size="sm"
+            onClick={() => {
+              setActionError(null);
+              setIsCreating((prev) => !prev);
+            }}
+          >
+            <Plus className="h-3.5 w-3.5" />
+            New Note
+          </Button>
+        }
+      />
 
       {isCreating && (
-        <form
-          onSubmit={handleCreate}
-          className="space-y-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4"
-        >
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold">Create Markdown Note</h2>
-            <label className="flex items-center gap-1.5 text-xs text-[var(--text-secondary)]">
-              <input
-                type="checkbox"
-                checked={newPinned}
-                onChange={(e) => setNewPinned(e.target.checked)}
-                className="h-3.5 w-3.5 accent-[var(--accent)]"
-              />
-              Pin note
-            </label>
-          </div>
+        <Card padding="sm" className="space-y-3">
+          <form onSubmit={handleCreate} className="space-y-3">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-semibold">Create Markdown Note</h2>
+              <label className="flex items-center gap-1.5 text-xs text-[var(--text-secondary)]">
+                <input
+                  type="checkbox"
+                  checked={newPinned}
+                  onChange={(e) => setNewPinned(e.target.checked)}
+                  className="h-3.5 w-3.5 accent-[var(--accent)]"
+                />
+                Pin note
+              </label>
+            </div>
 
-          <input
-            type="text"
-            aria-label="New note title"
-            placeholder="Note title…"
-            value={newTitle}
-            onChange={(e) => setNewTitle(e.target.value)}
-            className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-sm"
-          />
+            <Input
+              type="text"
+              aria-label="New note title"
+              placeholder="Note title…"
+              value={newTitle}
+              onChange={(e) => setNewTitle(e.target.value)}
+            />
 
-          <textarea
-            rows={5}
-            aria-label="New note Markdown body"
-            placeholder="# Markdown content…"
-            value={newBody}
-            onChange={(e) => setNewBody(e.target.value)}
-            className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 font-mono text-xs"
-          />
+            <Textarea
+              rows={5}
+              aria-label="New note Markdown body"
+              placeholder="# Markdown content…"
+              value={newBody}
+              onChange={(e) => setNewBody(e.target.value)}
+              className="font-mono text-xs"
+            />
 
           <RelationshipPickers
             compact
@@ -317,22 +318,24 @@ export function NotesPage() {
           />
 
           <div className="flex justify-end gap-2">
-            <button
-              type="button"
+            <Button
+              variant="secondary"
+              size="sm"
               onClick={() => setIsCreating(false)}
-              className="rounded-lg border border-[var(--border-subtle)] px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-muted)]"
             >
               Cancel
-            </button>
-            <button
+            </Button>
+            <Button
               type="submit"
+              variant="primary"
+              size="sm"
               disabled={isMutating}
-              className="rounded-lg bg-[var(--accent)] px-4 py-1.5 text-xs font-medium text-[var(--accent-foreground)] disabled:opacity-50"
             >
               {createMutation.isPending ? "Creating…" : "Create Note"}
-            </button>
+            </Button>
           </div>
-        </form>
+          </form>
+        </Card>
       )}
 
       <div className="flex flex-wrap items-center gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">

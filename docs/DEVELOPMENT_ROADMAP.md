@@ -132,15 +132,18 @@ This roadmap defines an incremental, milestone-driven build order. **M1–M8 are
 
 ---
 
-## Milestone 10 — Polish & macOS Release Preparation (Planned — After M9)
+## Milestone 10 — Polish & macOS Release Preparation (M10A–M10E Local Packaging Complete; Signing & Manual GUI QA Pending)
 
-- Comprehensive keyboard shortcuts & command palette polish
-- Accessibility audit and calm UI/motion refinement
-- Performance profiling against targets (cold start `< 1.5s`, Today `< 100ms`, 60-day import `< 2s`)
-- Scoped Tauri capabilities audit (`dialog`, scoped `fs`) & final CSP verification
-- macOS application bundling, signing/notarization setup (if distributing), and sustained daily dogfooding
+- **M10A:** Release readiness audit completed.
+- **M10B:** Performance benchmarks verified (`docs/M10_PERFORMANCE.md`).
+- **M10C:** Shared `Dialog`/`Drawer` focus trapping & `PlanImportModal` accessibility completed (`docs/M10_ACCESSIBILITY_CHECKLIST.md`).
+- **M10D:** `Cargo.toml`, `tauri.conf.json`, `Entitlements.plist`, and `docs/MACOS_RELEASE.md` configured for Apple Silicon (`minimumSystemVersion: "13.0"`).
+- **M10E:** Unsigned local `Morrow.app` (`11.01 MiB`) and `Morrow_0.1.0_aarch64.dmg` (`4.68 MiB`) built and verified (cold-start median `262.2 ms`, worst `895.7 ms`). Signing/notarization and interactive GUI smoke/VoiceOver walkthroughs remain before public distribution.
 
 **Exit Criteria:** Release-ready macOS desktop MVP meeting all acceptance criteria.
 
-*(Note: No Milestone 11 scope has been defined in the project documentation yet.)*
-f
+---
+
+## Milestone 11 — Visual Design & Experience Polish (Completed — M11A–M11E)
+
+- **M11A–M11E:** Semantic light/dark CSS token system, shared UI primitives, feature-wide visual redesign, GPU-composited motion with `prefers-reduced-motion` support, global shortcuts & Command Palette (`⌘K`), and route-level lazy loading.
