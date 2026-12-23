@@ -179,6 +179,7 @@ describe("InboxPage", () => {
       </AppProviders>,
     );
     expect(await screen.findByText("No Inbox items match this view.")).toBeInTheDocument();
+    expect(screen.getByText(/Press ⌘N \/ Ctrl\+N/)).toBeInTheDocument();
   });
 
   it("supports task conversion, note conversion, duplicate prevention, activity history, and query invalidation", async () => {

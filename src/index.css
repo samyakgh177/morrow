@@ -262,7 +262,8 @@ button:not(:disabled),
 }
 
 .morrow-route-enter {
-  animation: morrow-route-enter var(--duration-normal) var(--ease-standard) both;
+  /* Release the containing block so fixed overlays anchor to the window. */
+  animation: morrow-route-enter var(--duration-normal) var(--ease-standard);
 }
 
 .morrow-check-pop {

@@ -6,20 +6,21 @@ use crate::infrastructure::error_map::map_sqlite_error;
 
 /// Appends an immutable audit event row to `task_events`.
 pub fn insert(tx: &Transaction<'_>, event: &TaskEvent) -> AppResult<()> {
-    tx.execute(
+    tx.prepare_cached(
         "INSERT INTO task_events (
             id, task_execution_id, event_type, old_value, new_value, occurred_at, device_id
         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-        params![
-            event.id,
-            event.task_execution_id,
-            event.event_type.as_str(),
-            event.old_value,
-            event.new_value,
-            event.occurred_at,
-            event.device_id,
-        ],
     )
+    .map_err(map_sqlite_error)?
+    .execute(params![
+        event.id,
+        event.task_execution_id,
+        event.event_type.as_str(),
+        event.old_value,
+        event.new_value,
+        event.occurred_at,
+        event.device_id,
+    ])
     .map_err(map_sqlite_error)?;
     Ok(())
 }
@@ -27,7 +28,7 @@ pub fn insert(tx: &Transaction<'_>, event: &TaskEvent) -> AppResult<()> {
 /// Lists immutable audit events for a task execution in chronological order.
 pub fn list_for_task(conn: &Connection, task_execution_id: &str) -> AppResult<Vec<TaskEvent>> {
     let mut stmt = conn
-        .prepare(
+        .prepare_cached(
             "SELECT id, task_execution_id, event_type, old_value, new_value, occurred_at, device_id
              FROM task_events
              WHERE task_execution_id = ?1

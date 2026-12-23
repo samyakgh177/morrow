@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import { useRef } from "react";
 import { X } from "lucide-react";
 import { getErrorMessage } from "../../lib/errors";
@@ -27,7 +28,7 @@ export function PlanSessionDrawer() {
 
   if (sessionId === null) return null;
 
-  return (
+  return createPortal(
     <div
       className="fixed inset-0 z-50 flex justify-end bg-black/40"
       onMouseDown={(e) => {
@@ -83,6 +84,7 @@ export function PlanSessionDrawer() {
           ) : null}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

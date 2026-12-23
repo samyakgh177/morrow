@@ -277,7 +277,7 @@ export function InboxPage() {
         <div className="rounded-xl border border-dashed border-[var(--border-subtle)] bg-[var(--bg-surface)] p-8 text-center">
           <p className="text-sm font-medium">No Inbox items match this view.</p>
           <p className="mt-1 text-xs text-[var(--text-secondary)]">
-            Press ⌘K / Ctrl+K or click New Capture to save a thought or task.
+            Press ⌘N / Ctrl+N or click New Capture to save a thought or task.
           </p>
         </div>
       ) : (

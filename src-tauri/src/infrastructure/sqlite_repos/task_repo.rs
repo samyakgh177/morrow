@@ -81,7 +81,7 @@ pub fn get(conn: &Connection, id: &str, include_deleted: bool) -> AppResult<Task
         )
     };
 
-    let mut stmt = conn.prepare(&sql).map_err(map_sqlite_error)?;
+    let mut stmt = conn.prepare_cached(&sql).map_err(map_sqlite_error)?;
     let row = stmt
         .query_row(params![id], RawTaskRow::from_row)
         .map_err(|e| match e {
@@ -179,7 +179,7 @@ pub fn list_overdue_manual_candidates(
 /// Updates an active manual task and increments `version` explicitly.
 pub fn update_manual(tx: &Transaction<'_>, task: &TaskExecution) -> AppResult<TaskExecution> {
     let affected = tx
-        .execute(
+        .prepare_cached(
             "UPDATE task_executions SET
                 title = ?1,
                 description = ?2,
@@ -201,29 +201,30 @@ pub fn update_manual(tx: &Transaction<'_>, task: &TaskExecution) -> AppResult<Ta
                 updated_at = ?18,
                 version = version + 1
              WHERE id = ?19 AND source = 'manual' AND deleted_at IS NULL AND version = ?20",
-            params![
-                task.title,
-                task.description,
-                task.status.as_str(),
-                task.priority.as_str(),
-                task.scheduled_date,
-                task.original_date,
-                task.planned_start,
-                task.planned_end,
-                task.estimated_minutes,
-                task.notes,
-                task.rollover_policy.as_str(),
-                task.sort_order,
-                task.completed_at,
-                task.cancelled_at,
-                task.area_id,
-                task.project_id,
-                task.goal_id,
-                task.updated_at,
-                task.id,
-                task.version,
-            ],
         )
+        .map_err(map_sqlite_error)?
+        .execute(params![
+            task.title,
+            task.description,
+            task.status.as_str(),
+            task.priority.as_str(),
+            task.scheduled_date,
+            task.original_date,
+            task.planned_start,
+            task.planned_end,
+            task.estimated_minutes,
+            task.notes,
+            task.rollover_policy.as_str(),
+            task.sort_order,
+            task.completed_at,
+            task.cancelled_at,
+            task.area_id,
+            task.project_id,
+            task.goal_id,
+            task.updated_at,
+            task.id,
+            task.version,
+        ])
         .map_err(map_sqlite_error)?;
 
     if affected == 0 {

@@ -1,4 +1,6 @@
-import { useEffect, useRef, type RefObject } from "react";
+import { useEffect, type RefObject } from "react";
+
+const openPanels: HTMLElement[] = [];
 
 function getFocusableElements(container: HTMLElement): HTMLElement[] {
   const selector = [
@@ -35,42 +37,33 @@ export function useModalFocusTrap({
   containerRef: RefObject<HTMLElement | null>;
   initialFocusRef?: RefObject<HTMLElement | null>;
 }) {
-  const previousFocusRef = useRef<HTMLElement | null>(null);
-  const wasOpenRef = useRef(false);
-
   useEffect(() => {
-    if (isOpen && !wasOpenRef.current) {
-      wasOpenRef.current = true;
-      previousFocusRef.current =
-        document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const panel = containerRef.current;
+    if (!isOpen || !panel) return;
+    const previous = document.activeElement;
+    openPanels.push(panel);
 
-      window.setTimeout(() => {
-        if (initialFocusRef?.current) {
-          initialFocusRef.current.focus();
-          return;
-        }
-        const container = containerRef.current;
-        if (!container) return;
-        const focusables = getFocusableElements(container);
-        (focusables[0] ?? container).focus();
-      }, 0);
-    } else if (!isOpen && wasOpenRef.current) {
-      wasOpenRef.current = false;
-      const previous = previousFocusRef.current;
-      previousFocusRef.current = null;
-      if (previous && previous.isConnected) {
-        window.setTimeout(() => {
-          previous.focus();
-        }, 0);
+    const initialFocus = window.setTimeout(() => {
+      if (openPanels[openPanels.length - 1] === panel) {
+        (initialFocusRef?.current ?? getFocusableElements(panel)[0] ?? panel).focus();
       }
-    }
+    }, 0);
+
+    return () => {
+      window.clearTimeout(initialFocus);
+      const topmost = openPanels[openPanels.length - 1] === panel;
+      openPanels.splice(openPanels.indexOf(panel), 1);
+      if (topmost && previous instanceof HTMLElement && previous.isConnected) {
+        previous.focus();
+      }
+    };
   }, [isOpen, containerRef, initialFocusRef]);
 
   useEffect(() => {
     if (!isOpen) return undefined;
 
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.defaultPrevented) return;
+      if (e.defaultPrevented || openPanels[openPanels.length - 1] !== containerRef.current) return;
 
       if (e.key === "Escape") {
         if (isBusy) return;

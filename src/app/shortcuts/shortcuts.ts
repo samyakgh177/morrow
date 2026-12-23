@@ -77,7 +77,7 @@ export function isEditableTarget(target: EventTarget | null): boolean {
 export function useGlobalShortcuts(): void {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (isEditableTarget(e.target)) {
+      if (e.defaultPrevented || isEditableTarget(e.target)) {
         return;
       }
 
@@ -87,6 +87,11 @@ export function useGlobalShortcuts(): void {
 
       const key = e.key.toLowerCase();
       const state = useUiStore.getState();
+
+      // Some dialogs, including Import Plan, are managed locally by their page.
+      if (!state.commandPaletteOpen && document.querySelector('[aria-modal="true"], dialog[open]')) {
+        return;
+      }
 
       if (key === "k" && !e.shiftKey) {
         if (!state.commandPaletteOpen && hasOtherModalOpen(state, "commandPalette")) {

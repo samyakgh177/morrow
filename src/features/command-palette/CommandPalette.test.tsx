@@ -93,6 +93,24 @@ describe("M11 Phase 11D — Command Palette & Global Shortcuts", () => {
     });
   });
 
+  it("keeps global shortcuts from opening or navigating behind a local modal", () => {
+    const client = new QueryClient();
+    render(
+      <AppProviders queryClient={client} enableRolloverLifecycle={false}>
+        <PaletteHarness />
+        <div role="dialog" aria-modal="true"><button>Import plan</button></div>
+      </AppProviders>,
+    );
+
+    const control = screen.getByRole("button", { name: "Import plan" });
+    for (const key of ["k", "n", "3"]) {
+      fireEvent.keyDown(control, { key, metaKey: true });
+    }
+    expect(useUiStore.getState().commandPaletteOpen).toBe(false);
+    expect(useUiStore.getState().quickCaptureOpen).toBe(false);
+    expect(useUiStore.getState().activeRoute).toBe("today");
+  });
+
   it("opens with Cmd+K, focuses search input, toggles/escapes, and restores focus", async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
@@ -175,6 +193,28 @@ describe("M11 Phase 11D — Command Palette & Global Shortcuts", () => {
     await user.type(search2, "Create Habit");
     await user.keyboard("{Enter}");
     expect(useUiStore.getState().habitModal).toEqual({ mode: "create" });
+  });
+
+  it.each([
+    ["Create Habit", "habits", "habitModal"],
+    ["Create Calendar Event", "calendar", "calendarEventModal"],
+    ["Create Goal", "goals", "goalModal"],
+    ["Create Project", "projects", "projectModal"],
+    ["Create Area", "areas", "areaModal"],
+    ["Create Learning Plan", "plans", "planModal"],
+  ] as const)("opens the owning screen for %s", async (command, route, modal) => {
+    const client = new QueryClient();
+    render(
+      <AppProviders queryClient={client} enableRolloverLifecycle={false}>
+        <PaletteHarness />
+      </AppProviders>,
+    );
+    fireEvent.keyDown(window, { key: "k", metaKey: true });
+    const search = await screen.findByRole("combobox", { name: "Search commands" });
+    fireEvent.change(search, { target: { value: command } });
+    fireEvent.click(screen.getByRole("option", { name: new RegExp(command) }));
+    expect(useUiStore.getState().activeRoute).toBe(route);
+    expect(useUiStore.getState()[modal]).toMatchObject({ mode: "create" });
   });
 
   it("executes Quick Capture, Create Note, and Stop Active Timer commands", async () => {

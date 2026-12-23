@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import { useEffect, useRef, useState } from "react";
 import {
   CheckCircle2,
@@ -174,7 +175,7 @@ export function PlanDetailDrawer() {
     (d) => live && d.day.dayNumber < live.currentDayNumber,
   );
 
-  return (
+  return createPortal(
     <div
       className="fixed inset-0 z-40 flex justify-end bg-black/40"
       onMouseDown={(e) => {
@@ -756,6 +757,7 @@ export function PlanDetailDrawer() {
           ) : null}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

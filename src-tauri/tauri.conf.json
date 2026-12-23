@@ -23,6 +23,7 @@
   },
   "bundle": {
     "active": true,
+    "createUpdaterArtifacts": false,
     "targets": ["app", "dmg"],
     "macOS": {
       "minimumSystemVersion": "13.0",
@@ -36,5 +37,12 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ]
+  },
+  "plugins": {
+    "updater": {
+      "endpoints": [
+        "https://github.com/samyakgh177/morrow/releases/latest/download/latest.json"
+      ]
+    }
   }
 }

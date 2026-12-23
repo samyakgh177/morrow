@@ -279,7 +279,7 @@ export function QuickCaptureModal() {
 
           <div className="flex items-center justify-between pt-2">
             <span className="text-[11px] text-[var(--text-secondary)]">
-              Press ⌘K / Ctrl+K to toggle · Esc to close
+              Esc to close
             </span>
             <div className="flex items-center gap-2">
               <button

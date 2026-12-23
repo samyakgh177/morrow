@@ -304,10 +304,11 @@ describe("M8 Phase 4 — Plan Execution Flow", () => {
       sessionStarted ? [detail.session] : [],
     );
 
-    renderWithClient(<PlansPage />);
+    const { container } = renderWithClient(<PlansPage />);
 
     await user.click(await screen.findByRole("button", { name: "Manage Rust Track" }));
     const drawer = await screen.findByRole("dialog", { name: "Plan details" });
+    expect(container).not.toContainElement(drawer);
 
     await user.click(within(drawer).getByRole("button", { name: "Enroll in Plan" }));
     await waitFor(() => expect(mockCommands.enrollInPlan).toHaveBeenCalledWith("plan-1"));
@@ -318,6 +319,7 @@ describe("M8 Phase 4 — Plan Execution Flow", () => {
     );
 
     const sessionDrawer = await screen.findByRole("dialog", { name: "Plan session details" });
+    expect(container).not.toContainElement(sessionDrawer);
     expect(within(sessionDrawer).getByText("Read Chapter 4")).toBeInTheDocument();
     expect(within(sessionDrawer).getByText("Foundations")).toBeInTheDocument();
 

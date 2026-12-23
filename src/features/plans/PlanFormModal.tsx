@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import type { PlanStatus } from "../../lib/bindings";
 import { getErrorMessage } from "../../lib/errors";
@@ -100,7 +101,7 @@ export function PlanFormModal() {
     }
   };
 
-  return (
+  return createPortal(
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
       onMouseDown={(e) => {
@@ -115,7 +116,7 @@ export function PlanFormModal() {
         aria-modal="true"
         aria-labelledby="plan-modal-title"
         tabIndex={-1}
-        className="w-full max-w-lg rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 shadow-xl outline-none"
+        className="max-h-full w-full max-w-lg overflow-y-auto overscroll-contain rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 shadow-xl outline-none"
       >
         <div className="mb-4 flex items-center justify-between">
           <h2 id="plan-modal-title" className="text-base font-semibold text-[var(--text-primary)]">
@@ -228,6 +229,7 @@ export function PlanFormModal() {
           </div>
         </form>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

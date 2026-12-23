@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../../App";
@@ -55,6 +55,30 @@ vi.mock("../../lib/bindings", () => ({
 describe("AppShell navigation", () => {
   beforeEach(() => {
     useUiStore.setState({ activeRoute: "today", sidebarCollapsed: false });
+  });
+
+  it("opens the native picker when the task date field is clicked", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    const date = await screen.findByLabelText("New task date");
+    const showPicker = vi.fn();
+    Object.defineProperty(date, "showPicker", { value: showPicker });
+
+    await user.click(date);
+    expect(showPicker).toHaveBeenCalledOnce();
+  });
+
+  it("keeps date entry usable when a webview rejects the picker", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    const date = await screen.findByLabelText("New task date");
+    Object.defineProperty(date, "showPicker", {
+      value: () => { throw new DOMException("Picker unavailable", "NotAllowedError"); },
+    });
+
+    await user.click(date);
+    fireEvent.change(date, { target: { value: "2026-12-25" } });
+    expect(date).toHaveValue("2026-12-25");
   });
 
   it("renders Today initially and switches to Settings via sidebar", async () => {

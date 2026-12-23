@@ -16,7 +16,7 @@ import {
   Timer,
   X,
 } from "lucide-react";
-import { NAV_ITEMS } from "../../app/navigation/nav-items";
+import { NAV_ITEMS, type NavRouteId } from "../../app/navigation/nav-items";
 import { useLogicalTodayQuery } from "../../features/tasks/task-queries";
 import {
   useActiveTimerQuery,
@@ -34,6 +34,7 @@ export interface PaletteCommand {
   keywords: string[];
   shortcut?: string;
   icon: ReactNode;
+  modalRoute?: NavRouteId;
   run: () => void;
 }
 
@@ -182,6 +183,7 @@ export function CommandPalette() {
         description: "Add a new daily or scheduled habit",
         keywords: ["new habit", "streak", "routine"],
         icon: <CheckCircle2 className="h-4 w-4 text-[var(--accent)]" />,
+        modalRoute: "habits",
         run: () => openHabitModal({ mode: "create" }),
       },
       {
@@ -191,6 +193,7 @@ export function CommandPalette() {
         description: "Schedule a new standalone calendar event",
         keywords: ["new event", "meeting", "schedule", "calendar"],
         icon: <CalendarPlus className="h-4 w-4 text-[var(--accent)]" />,
+        modalRoute: "calendar",
         run: () => openCalendarEventModal({ mode: "create", defaultDate }),
       },
       {
@@ -209,6 +212,7 @@ export function CommandPalette() {
         description: "Define a new outcome with milestones",
         keywords: ["new goal", "objective", "target"],
         icon: <Target className="h-4 w-4 text-[var(--accent)]" />,
+        modalRoute: "goals",
         run: () => openGoalModal({ mode: "create" }),
       },
       {
@@ -218,6 +222,7 @@ export function CommandPalette() {
         description: "Create a new project container",
         keywords: ["new project", "folder"],
         icon: <FolderPlus className="h-4 w-4 text-[var(--accent)]" />,
+        modalRoute: "projects",
         run: () => openProjectModal({ mode: "create" }),
       },
       {
@@ -227,6 +232,7 @@ export function CommandPalette() {
         description: "Create a new life or work domain",
         keywords: ["new area", "domain"],
         icon: <Compass className="h-4 w-4 text-[var(--accent)]" />,
+        modalRoute: "areas",
         run: () => openAreaModal({ mode: "create" }),
       },
       {
@@ -236,6 +242,7 @@ export function CommandPalette() {
         description: "Start a structured multi-day learning plan",
         keywords: ["new plan", "curriculum", "study"],
         icon: <BookOpen className="h-4 w-4 text-[var(--accent)]" />,
+        modalRoute: "plans",
         run: () => openPlanModal({ mode: "create" }),
       },
       ...(activeTimer
@@ -328,6 +335,7 @@ export function CommandPalette() {
 
   const executeCommand = (cmd: PaletteCommand) => {
     closeCommandPalette();
+    if (cmd.modalRoute) setActiveRoute(cmd.modalRoute);
     cmd.run();
   };
 

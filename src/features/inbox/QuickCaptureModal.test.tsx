@@ -86,7 +86,7 @@ describe("QuickCaptureModal", () => {
     vi.mocked(commands.captureInboxItem).mockResolvedValue(capturedSample);
   });
 
-  it("opens on Cmd/Ctrl+K outside text inputs, ignores shortcut inside inputs, and closes on Escape", async () => {
+  it("opens on Cmd/Ctrl+N outside text inputs, ignores shortcut inside inputs, and closes on Escape", async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <AppProviders queryClient={client} enableRolloverLifecycle={false}>
@@ -106,7 +106,8 @@ describe("QuickCaptureModal", () => {
     outsideInput.blur();
     fireEvent.keyDown(window, { key: "n", metaKey: true });
     const dialog = await screen.findByRole("dialog");
-    expect(dialog).toBeInTheDocument();
+    expect(dialog).toHaveTextContent("Esc to close");
+    expect(dialog).not.toHaveTextContent("⌘K");
     await waitFor(() => {
       expect(screen.getByLabelText("Title")).toHaveFocus();
     });

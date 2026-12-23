@@ -258,6 +258,18 @@ fn specta_builder() -> Builder<tauri::Wry> {
         .events(collect_events![DataChanged])
 }
 
+fn updater_enabled(config: Option<&serde_json::Value>, dev: bool) -> Result<bool, &'static str> {
+    let configured = config
+        .and_then(|value| value.get("pubkey"))
+        .and_then(|key| key.as_str())
+        .is_some_and(|key| !key.trim().is_empty());
+    if configured || dev {
+        Ok(configured)
+    } else {
+        Err("Configure plugins.updater.pubkey before building a release (see docs/UPDATES.md)")
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = specta_builder();
@@ -267,9 +279,21 @@ pub fn run() {
         .export(Typescript::default(), "../src/lib/bindings.ts")
         .expect("Failed to export TypeScript bindings");
 
-    tauri::Builder::default()
+    let context = tauri::generate_context!();
+    let app = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(builder.invoke_handler())
+        .plugin(tauri_plugin_process::init());
+    let app = if !matches!(
+        context.config().bundle.create_updater_artifacts,
+        tauri::utils::config::Updater::Bool(false)
+    ) && updater_enabled(context.config().plugins.0.get("updater"), tauri::is_dev())
+        .expect("updater configuration")
+    {
+        app.plugin(tauri_plugin_updater::Builder::new().build())
+    } else {
+        app
+    };
+    app.invoke_handler(builder.invoke_handler())
         .setup(move |app| {
             builder.mount_events(app)?;
 
@@ -290,13 +314,24 @@ pub fn run() {
 
             Ok(())
         })
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("error while running tauri application");
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn updater_is_optional_in_dev_and_requires_a_key_for_release() {
+        let unsigned = serde_json::json!({ "endpoints": [] });
+        assert_eq!(updater_enabled(Some(&unsigned), true), Ok(false));
+        assert!(updater_enabled(Some(&unsigned), false).is_err());
+        let configured = serde_json::json!({ "pubkey": "test-public-key" });
+        for dev in [true, false] {
+            assert_eq!(updater_enabled(Some(&configured), dev), Ok(true));
+        }
+    }
 
     #[test]
     fn export_typescript_bindings() {

@@ -335,12 +335,13 @@ describe("M8 Phase 2 — Plans Library & Curriculum Editor", () => {
       new Error("Cannot delete a plan with an active or paused enrollment"),
     );
 
-    renderWithQuery(<PlansPage />);
+    const { container } = renderWithQuery(<PlansPage />);
     expect(await screen.findByText("Rust Mastery")).toBeInTheDocument();
 
     // Create plan
     fireEvent.click(screen.getByRole("button", { name: /New Plan/i }));
     const createDialog = await screen.findByRole("dialog");
+    expect(container).not.toContainElement(createDialog);
     fireEvent.change(within(createDialog).getByLabelText(/Title \*/i), {
       target: { value: "TypeScript Deep Dive" },
     });

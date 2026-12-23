@@ -1,3 +1,4 @@
+import config from "../../../src-tauri/tauri.conf.json";
 import { useEffect } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -7,6 +8,7 @@ import { commands, type AppSettings } from "../../lib/bindings";
 import { getErrorMessage } from "../../lib/errors";
 import { queryKeys } from "../../lib/query-keys";
 import { BackupSection } from "./BackupSection";
+import { UpdatesSection } from "./UpdatesSection";
 import {
   AlertBanner,
   Button,
@@ -403,6 +405,8 @@ export function SettingsPage() {
       </Card>
 
       <BackupSection />
+
+      {config.bundle.createUpdaterArtifacts && <UpdatesSection />}
     </section>
   );
 }

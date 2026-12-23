@@ -1,16 +1,28 @@
 import { PanelLeftClose, PanelLeftOpen, Plus, Search } from "lucide-react";
-import type { ReactNode } from "react";
+import type { MouseEvent, ReactNode } from "react";
 import { IconButton } from "../../components/ui";
 import { CommandPalette } from "../../features/command-palette/CommandPalette";
 import { QuickCaptureModal } from "../../features/inbox/QuickCaptureModal";
 import { RecurringEditScopeModal } from "../../features/recurrence/RecurringEditScopeModal";
 import { RecurringSeriesFormModal } from "../../features/recurrence/RecurringSeriesFormModal";
 import { GlobalTimerBar } from "../../features/timer/GlobalTimerBar";
+import { UpdateAvailableBanner } from "../../features/updates/UpdateAvailableBanner";
 import { SwitchTimerModal } from "../../features/timer/SwitchTimerModal";
 import { TaskTimeLogsDrawer } from "../../features/timer/TaskTimeLogsDrawer";
 import { NAV_ITEMS, NAV_SECTIONS } from "../navigation/nav-items";
 import { useGlobalShortcuts } from "../shortcuts/shortcuts";
 import { useUiStore } from "../../stores/ui-store";
+
+function openNativePicker({ target }: MouseEvent<HTMLDivElement>) {
+  if (!(target instanceof HTMLInputElement) || target.disabled || target.readOnly) return;
+  if (target.type !== "date" && target.type !== "time") return;
+  try {
+    target.showPicker?.();
+  } catch (error) {
+    // Some webviews restrict programmatic pickers. Keep native input handling active.
+    if (!(error instanceof DOMException)) throw error;
+  }
+}
 
 export function AppShell({ children }: { children: ReactNode }) {
   useGlobalShortcuts();
@@ -22,7 +34,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const openQuickCapture = useUiStore((s) => s.openQuickCapture);
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+    <div onClickCapture={openNativePicker} className="flex h-screen w-screen overflow-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)]">
       <aside
         aria-label="Primary Navigation"
         className={`flex shrink-0 select-none flex-col border-r border-[var(--border-subtle)] bg-[var(--bg-sidebar)] transition-[width] duration-[var(--duration-normal)] ease-[var(--ease-standard)] ${
@@ -124,6 +136,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         <GlobalTimerBar />
+        <UpdateAvailableBanner />
         <main className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
           <div key={activeRoute} className="morrow-route-enter">
             {children}

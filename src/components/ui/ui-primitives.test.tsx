@@ -100,7 +100,7 @@ describe("M11 Phase 11A — Shared UI Primitives", () => {
       </Dialog>,
     );
 
-    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(screen.getByRole("dialog").parentElement).toBe(document.body);
     expect(screen.getByRole("dialog")).toHaveClass("morrow-fade-in");
     await user.keyboard("{Escape}");
     expect(onClose).toHaveBeenCalledTimes(1);
@@ -126,6 +126,7 @@ describe("M11 Phase 11A — Shared UI Primitives", () => {
     );
 
     const backdrop = screen.getByRole("dialog");
+    expect(backdrop.parentElement).toBe(document.body);
     expect(backdrop).toHaveClass("morrow-fade-in");
     expect(backdrop.firstElementChild).toHaveClass("morrow-drawer-enter");
 
@@ -209,6 +210,36 @@ describe("M11 Phase 11A — Shared UI Primitives", () => {
     // Tab from last focusable wraps back to first
     await user.tab();
     expect(closeBtn).toHaveFocus();
+  });
+
+  it("keeps a drawer open when Escape dismisses a dialog opened from it", async () => {
+    const user = userEvent.setup();
+    const closeDrawer = vi.fn();
+    function Harness() {
+      const [editing, setEditing] = useState(false);
+      return (
+        <>
+          <Drawer open onClose={closeDrawer} titleId="details" title="Details">
+            <button onClick={() => setEditing(true)}>Edit details</button>
+          </Drawer>
+          {editing && (
+            <Dialog open onClose={() => setEditing(false)} titleId="edit" title="Edit">
+              <button>Save</button>
+            </Dialog>
+          )}
+        </>
+      );
+    }
+    render(<Harness />);
+    const edit = screen.getByRole("button", { name: "Edit details" });
+    await user.click(edit);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Close dialog" })).toHaveFocus());
+    await user.tab();
+    expect(screen.getByRole("button", { name: "Save" })).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "Edit" })).toBeNull();
+    expect(closeDrawer).not.toHaveBeenCalled();
+    expect(edit).toHaveFocus();
   });
 
   it("traps Tab inside Drawer and restores focus on close", async () => {

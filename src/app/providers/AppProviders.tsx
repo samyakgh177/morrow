@@ -1,6 +1,8 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { useAppRolloverLifecycle } from "../../features/rollover/useRolloverLifecycle";
+import config from "../../../src-tauri/tauri.conf.json";
+import { useUpdaterStore } from "../../features/updates/updater-store";
 import { commands, events, type Theme } from "../../lib/bindings";
 import { queryKeys, queryRootsForDomain } from "../../lib/query-keys";
 
@@ -78,14 +80,31 @@ function RolloverLifecycleBridge() {
   return null;
 }
 
+function UpdaterLifecycleBridge() {
+  const initializeInstalledVersion = useUpdaterStore((s) => s.initializeInstalledVersion);
+  const runStartupUpdateCheck = useUpdaterStore((s) => s.runStartupUpdateCheck);
+
+  useEffect(() => {
+    void initializeInstalledVersion();
+    const timer = window.setTimeout(() => {
+      void runStartupUpdateCheck();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [initializeInstalledVersion, runStartupUpdateCheck]);
+
+  return null;
+}
+
 export function AppProviders({
   children,
   queryClient,
   enableRolloverLifecycle = true,
+  enableUpdaterLifecycle = config.bundle.createUpdaterArtifacts,
 }: {
   children: ReactNode;
   queryClient?: QueryClient;
   enableRolloverLifecycle?: boolean;
+  enableUpdaterLifecycle?: boolean;
 }) {
   const [internalClient] = useState(
     () =>
@@ -105,6 +124,7 @@ export function AppProviders({
       <DataChangedSubscriber client={internalClient} />
       <ThemeAndEventBridge />
       {enableRolloverLifecycle && <RolloverLifecycleBridge />}
+      {enableUpdaterLifecycle && <UpdaterLifecycleBridge />}
       {children}
     </QueryClientProvider>
   );
